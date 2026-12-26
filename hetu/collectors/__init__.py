@@ -1,9 +1,9 @@
 """采集器：Crossref（主力，免费无 key）+ OpenAlex（可选 key）+ 顶刊 ISSN 监控。
 只收集公开元数据与摘要，遵守限速。"""
-import json, re, threading, time, urllib.error, urllib.parse, urllib.request
-from ..core import load_local, is_top_journal, top_journals
+import html, json, re, threading, time, urllib.error, urllib.parse, urllib.request
+from ..core import load_local, is_top_journal, is_core_journal, top_journals
 
-UA = {"User-Agent": "HetuWorkbench/0.4 (local research tool)"}
+UA = {"User-Agent": "HetuWorkbench/1.1 (local research tool)"}
 # Crossref 礼貌池并发上限 3、3 次/秒：全局信号量 + 节流，避免 429 丢方向
 _SEM = threading.Semaphore(3)
 _LAST = [0.0]; _LOCK = threading.Lock()
@@ -39,7 +39,7 @@ def _get(url):
     raise last
 
 def _clean(s):
-    return re.sub(r"<[^>]+>", " ", s or "").replace("\n", " ").strip()
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s or ""))).strip()
 
 def _crossref_item(it, source):
     date = ""
@@ -52,14 +52,14 @@ def _crossref_item(it, source):
     authors = ", ".join(f"{a.get('family','')} {a.get('given','')}".strip()
                         for a in it.get("author", [])[:8])
     return {"doi": it.get("DOI", ""), "title": _clean((it.get("title") or [""])[0]),
-            "authors": authors, "journal": (it.get("container-title") or [""])[0],
+            "authors": authors, "journal": _clean((it.get("container-title") or [""])[0]), "issn": (it.get("ISSN") or [""])[0],
             "year": int(date[:4]) if date[:4].isdigit() else None, "date": date,
             "abstract": _clean(it.get("abstract", "")),
             "url": it.get("URL", ""), "source": source}
 
 def crossref_search(query, rows=25, since=None, issn=None):
     params = {"query.title": query, "rows": rows,
-              "select": "DOI,title,author,container-title,published,published-online,abstract,URL"}
+              "select": "DOI,title,author,container-title,published,published-online,abstract,URL,ISSN"}
     filt = ["type:journal-article", f"until-pub-date:{time.strftime('%Y-%m-%d')}"]
     if since: filt.append(f"from-pub-date:{since}")
     if issn: filt.append(f"issn:{issn}")
@@ -80,7 +80,8 @@ def openalex_search(query, rows=25, since=None):
         out.append({"doi": (w.get("doi") or "").replace("https://doi.org/", ""),
                     "title": w.get("title") or "",
                     "authors": ", ".join(a["author"]["display_name"] for a in w.get("authorships", [])[:8]),
-                    "journal": ((w.get("primary_location") or {}).get("source") or {}).get("display_name", ""),
+                    "journal": _clean(((w.get("primary_location") or {}).get("source") or {}).get("display_name", "")),
+                    "issn": ((w.get("primary_location") or {}).get("source") or {}).get("issn_l", ""),
                     "year": w.get("publication_year"), "date": w.get("publication_date", ""),
                     "abstract": " ".join(word for _, word in words),
                     "url": w.get("doi") or "", "source": "openalex"})
@@ -108,11 +109,13 @@ def collect_direction(direction, since, rows=25):
             continue
         text = (p["title"] + " " + p["abstract"]).lower()
         hits = [k for k in kws if k in text]
-        top = is_top_journal(p.get("journal"))
-        if not top and len(hits) < 2:
-            continue  # 分层收录：普通期刊须命中≥2个方向关键词
+        top = is_top_journal(p.get("journal"), p.get("issn"))
         if top and not hits:
             continue
+        if not top:
+            # D-1 质量优先：普通期刊须过核心刊名白名单且命中≥2关键词；中文文献≥2硬门槛
+            if len(hits) < 2 or not is_core_journal(p.get("journal"), p.get("issn")):
+                continue
         p["score"] = sum(2 if k in p["title"].lower() else 1 for k in hits) + (10 if top else 0)
         p["hit_reason"] = "、".join(hits) + (f"；顶刊：{p['journal']}" if top else "")
         p["directions"] = [direction["id"]]

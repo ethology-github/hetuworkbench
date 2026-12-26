@@ -1,0 +1,17 @@
+{"_说明":"核心期刊白名单（D-1质量门槛）：普通期刊须在此清单（或顶刊白名单）内且命中≥2个方向关键词才收录。可自行增删 name/issn。","journals":[
+{"name":"Science of the Total Environment","issn":"0048-9697"},{"name":"Journal of Hazardous Materials","issn":"0304-3894"},
+{"name":"Water","issn":"2073-4441"},{"name":"Hydrology and Earth System Sciences","issn":"1027-5606"},
+{"name":"Journal of Great Lakes Research","issn":"0380-1330"},{"name":"Hydrobiologia","issn":"0018-8158"},
+{"name":"Ecology and Evolution","issn":"2045-7758"},{"name":"Frontiers in Ecology and Evolution","issn":"2296-701X"},
+{"name":"Aquatic Conservation: Marine and Freshwater Ecosystems","issn":"1052-7613"},
+{"name":"Transactions of the American Fisheries Society","issn":"0002-8487"},
+{"name":"North American Journal of Fisheries Management","issn":"0275-5947"},
+{"name":"Ecological Modelling","issn":"0304-3800"},{"name":"Journal of Environmental Sciences","issn":"1001-0742"},
+{"name":"Environmental Pollution","issn":"0269-7491"},{"name":"Chemosphere","issn":"0045-6535"},
+{"name":"中国环境科学","issn":"1000-6923"},{"name":"环境科学学报","issn":"0253-2468"},
+{"name":"生态学杂志","issn":"1000-4890"},{"name":"应用生态学报","issn":"1001-9332"},
+{"name":"水生生物学报","issn":"1000-3207"},{"name":"中国水产科学","issn":"1005-8737"},
+{"name":"水利水电科技进展","issn":"1006-7647"},{"name":"河海大学学报(自然科学版)","issn":"1000-1980"},
+{"name":"水资源保护","issn":"1004-6933"},{"name":"人民长江","issn":"1001-4179"},
+{"name":"长江科学院院报","issn":"1001-5485"},{"name":"地理学报","issn":"0375-5444"},
+{"name":"自然资源学报","issn":"1000-3037"},{"name":"中国科学: 地球科学","issn":"1674-7240"}]}

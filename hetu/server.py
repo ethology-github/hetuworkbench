@@ -9,17 +9,17 @@ from . import nsfc as nsfc_mod
 
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
 .layout{display:flex;min-height:100vh}
-aside{width:210px;flex:0 0 210px;background:linear-gradient(180deg,#2c3e50,#6b4c9a);color:#fff;padding:20px 14px;box-sizing:border-box;display:flex;flex-direction:column}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;align-self:flex-start;width:210px;flex:0 0 210px;background:linear-gradient(180deg,#2c3e50,#6b4c9a);color:#fff;padding:20px 14px;box-sizing:border-box;display:flex;flex-direction:column}
 aside .brand{font-size:20px;font-weight:700;letter-spacing:4px;margin-bottom:18px}
 aside a{display:block;color:#e9e2f5;text-decoration:none;padding:9px 12px;border-radius:8px;margin:3px 0}
 aside a.on{background:rgba(255,255,255,.2);color:#fff;font-weight:700}
-aside .verse{writing-mode:vertical-rl;margin-top:auto;align-self:center;color:rgba(255,255,255,.55);font-size:13px;letter-spacing:6px;padding-top:24px}
+aside .verse{writing-mode:vertical-rl;margin-top:auto;align-self:center;color:rgba(255,255,255,.88);font-size:13px;letter-spacing:6px;padding-top:24px}
 main{flex:1;max-width:980px;margin:0 auto;padding:24px 22px;box-sizing:border-box;width:100%}
-h2{color:#3d2c4e}h2 .seal{display:inline-block;background:#b03a2e;color:#fff;border-radius:4px;
+h2,h3,.brand{font-family:'Songti SC','STSong','SimSun',serif}h2{color:#3d2c4e}h2 .seal{display:inline-block;background:#b03a2e;color:#fff;border-radius:4px;
 padding:0 7px;margin-right:10px;font-size:16px;vertical-align:2px}
 .card{background:#fffdf7;border:1px solid #e3d9c6;border-radius:8px;padding:16px 20px;margin:14px 0}
 .tag{background:#efe6d8;color:#6b4c2a;border-radius:999px;padding:0 9px;font-size:12px;margin-right:6px}
-.tag.top{background:#b8860b;color:#fff;font-weight:700}
+.tag.top{background:#7a5a00;color:#fff;font-weight:700}
 .mut{color:#6f6250;font-size:14px}button{background:#4a3a6b;color:#fff;border:0;border-radius:8px;padding:9px 20px;font-size:15px;cursor:pointer}
 button:hover{background:linear-gradient(135deg,#b03a2e,#8e2f25)}
 button.secondary{background:#efe6d8;color:#4a3a6b}
@@ -27,8 +27,8 @@ input,textarea,select{width:100%;padding:9px;border:1px solid #d8cbb2;border-rad
 pre{white-space:pre-wrap;background:#fbf7ec;border:1px solid #e3d9c6;border-radius:8px;padding:12px;font-size:13px}
 .tabs a{margin-right:14px;color:#4a3a6b}.tabs a.on{font-weight:700;color:#b03a2e}
 .toprow{display:flex;gap:10px;overflow-x:auto;padding:6px 0}
-.topcard{flex:0 0 190px;background:#fffdf7;border:1px solid #d9c9a3;border-top:3px solid #b8860b;border-radius:8px;padding:12px;text-decoration:none;color:#2b2118}
-.topcard.grey{opacity:.5;border-top-color:#cbb}
+.topcard{flex:0 0 190px;background:#fffdf7;border:1px solid #d9c9a3;border-top:3px solid #7a5a00;border-radius:8px;padding:12px;text-decoration:none;color:#2b2118}
+.topcard.grey{border-top-color:#cbb}.topcard.grey b{color:#5a4a38}.topcard.grey .mut{color:#5a4a38}
 sup.cite{color:#b03a2e;font-weight:700}
 main{animation:fadein .45s ease}
 @keyframes fadein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -47,36 +47,70 @@ button:active{transform:translateY(0)}
 .tag{letter-spacing:.5px}
 ::selection{background:#e8dcc0}
 #menuBtn{display:none}
-@media(max-width:720px){.layout{display:block}aside{width:100%}aside nav{display:none}aside.open nav{display:block}
+.btnlink{display:inline-block;background:#efe6d8;color:#4a3a6b;border-radius:8px;padding:9px 20px;text-decoration:none;font-size:15px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.card:hover,.topcard:hover,button:hover,aside a:hover{transform:none}}
+@media(max-width:720px){.layout{display:block}aside{position:static;height:auto;width:100%}aside nav{display:none}aside.open nav{display:block}
 aside .verse{display:none}
 #menuBtn{display:block;background:rgba(255,255,255,.2);margin-bottom:10px}}"""
 
 NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/tools", "📊 文献计量"),
        ("/nsfc", "🏛 国自然"), ("/favorites", "⭐ 收藏夹"), ("/audio", "🎧 音频简报"), ("/settings", "⚙️ 设置")]
 
+VERSES = {
+ "/": [("日知其所亡，月无忘其所能", "《论语·子张》"), ("上善若水，水善利万物而不争", "《道德经·八章》"),
+       ("且夫水之积也不厚，则其负大舟也无力", "《庄子·逍遥游》")],
+ "/qa": [("知之为知之，不知为不知，是知也", "《论语·为政》"), ("学而不思则罔，思而不学则殆", "《论语·为政》"),
+         ("博学而笃志，切问而近思", "《论语·子张》")],
+ "/tools": [("图难于其易，为大于其细", "《道德经·六十三章》"), ("合抱之木，生于毫末；九层之台，起于累土", "《道德经·六十四章》"),
+            ("其作始也简，其将毕也必巨", "《庄子·人间世》")],
+ "/nsfc": [("君子务本，本立而道生", "《论语·学而》"), ("工欲善其事，必先利其器", "《论语·卫灵公》"),
+           ("譬如为山，未成一篑", "《论语·子罕》")],
+ "/favorites": [("少则得，多则惑", "《道德经·二十二章》"), ("温故而知新，可以为师矣", "《论语·为政》"),
+                ("藏舟于壑", "《庄子·大宗师》")],
+ "/audio": [("大音希声，大象无形", "《道德经·四十一章》"), ("兴于诗，立于礼，成于乐", "《论语·泰伯》")],
+ "/settings": [("工欲善其事，必先利其器", "《论语·卫灵公》"), ("名者，实之宾也", "《庄子·逍遥游》")],
+}
+# 24节气静态表：(月,日,节气,物候) 近似日期，本地计算不联网
+SOLAR = [(1,5,"小寒","雁北乡"),(1,20,"大寒","水泽腹坚"),(2,4,"立春","东风解冻"),(2,19,"雨水","獭祭鱼"),
+ (3,5,"惊蛰","桃始华"),(3,20,"春分","玄鸟至"),(4,4,"清明","桐始华"),(4,20,"谷雨","萍始生"),
+ (5,5,"立夏","蝼蝈鸣"),(5,21,"小满","苦菜秀"),(6,5,"芒种","螳螂生"),(6,21,"夏至","鹿角解"),
+ (7,7,"小暑","温风至"),(7,22,"大暑","腐草为萤"),(8,7,"立秋","凉风至"),(8,23,"处暑","鹰乃祭鸟"),
+ (9,7,"白露","鸿雁来"),(9,23,"秋分","雷始收声"),(10,8,"寒露","鸿雁来宾"),(10,23,"霜降","豺乃祭兽"),
+ (11,7,"立冬","水始冰"),(11,22,"小雪","虹藏不见"),(12,7,"大雪","鹖鴠不鸣"),(12,21,"冬至","蚯蚓结")]
+def solar_note(today=None):
+    today = today or datetime.date.today()
+    cur = SOLAR[-1]
+    for m, d, name, phen in SOLAR:
+        if (today.month, today.day) >= (m, d):
+            cur = (m, d, name, phen)
+    return f"{cur[2]} · {cur[3]}"
+
 def page(title, body, cur="/"):
     nav = "".join(f"<a href='{u}' class='{'on' if u == cur else ''}'>{n}</a>" for u, n in NAV)
+    vs = VERSES.get(cur, VERSES["/"])
+    verse, src = vs[datetime.date.today().toordinal() % len(vs)]
     return (f"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>{title} · 河图科研工作台</title><style>{CSS}</style></head><body>"
+            f"<title>{html.escape(title)} · 河图科研工作台</title><style>{CSS}</style></head><body>"
             f"<div class='layout'><aside id='side'><div class='brand'>河图</div>"
             f"<button id='menuBtn' onclick=\"document.getElementById('side').classList.toggle('open')\">☰ 菜单</button>"
-            f"<nav>{nav}</nav><div class='verse'>翩若惊鸿，婉若游龙</div></aside><main>{body}</main></div>"
+            f"<nav>{nav}</nav><div class='mut' style='color:rgba(255,255,255,.88);font-size:12px;letter-spacing:3px;margin-top:14px'>河出图，洛出书</div>"
+            f"<div class='verse'>{html.escape(verse)}<span style='font-size:11px;letter-spacing:2px'>·{html.escape(src)}</span></div></aside><main>{body}</main></div>"
             "<script>document.querySelectorAll('form').forEach(function(f){"
-            "f.addEventListener('submit',function(){var b=f.querySelector('button');"
-            "if(b){b.disabled=true;b.textContent='惊鸿一瞥，正在检索……';}});});</script></body></html>")
+            "f.addEventListener('submit',function(e){if(e.defaultPrevented)return;"
+            "var b=e.submitter||f.querySelector('button');"
+            "if(b&&!b.classList.contains('keep')){b.disabled=true;b.textContent='惊鸿一瞥，正在检索……';}});});</script></body></html>")
 
 def paper_card(p, note=""):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
     link = f"<a href='https://doi.org/{html.escape(doi)}' target='_blank'>DOI 原文</a>" if doi else ""
-    top_tag = "<span class='tag top'>TOP</span>" if core.is_top_journal(p.get('journal')) else ""
+    top_tag = "<span class='tag top'>TOP</span>" if core.is_top_journal(p.get('journal'), p.get('issn')) else ""
     summary = p.get('summary') or note
     arxiv = ""
-    m = re.search(r"arxiv[:./ ]?(\d{4}\.\d{4,5})", (p.get('doi') or '') + " " + (p.get('url') or ''), re.I)
+    m = re.search(r"arxiv(?:\.org/(?:abs|pdf)/|[:./ ]|/abs/)?\s*([a-z\-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})",
+                  (p.get('doi') or '') + " " + (p.get('url') or ''), re.I)
     if m:
-        arxiv = f"<a href='https://arxiv.org/abs/{m.group(1)}' target='_blank'><button class='secondary' type='button'>arXiv 原文</button></a>"
-    else:
-        arxiv = "<button class='secondary' disabled style='opacity:.45;filter:grayscale(1)' title='无公开原文链接'>原文下载</button>"
+        arxiv = f"<a class='btnlink' href='https://arxiv.org/abs/{m.group(1)}' target='_blank'>arXiv 原文</a>"
     pid = p.get('id')
     acts = ""
     if pid:
@@ -86,7 +120,9 @@ def paper_card(p, note=""):
                 f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='1'><button class='secondary'>{'👍 已感兴趣' if p.get('feedback')==1 else '👍 感兴趣'}</button></form>"
                 f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='-1'><button class='secondary'>{'👎 已标记' if p.get('feedback')==-1 else '👎 不相关'}</button></form>"
                 f"{arxiv}</div>")
-    return (f"<div class='card'>{top_tag}<span class='tag'>{html.escape(p.get('journal') or '未知期刊')}</span>"
+    elif arxiv:
+        acts = f"<div style='margin-top:8px'>{arxiv}</div>"
+    return (f"<div class='card'>{top_tag}<span class='tag'>{html.escape(core.norm_journal(p.get('journal')) and html.unescape(p.get('journal') or '').replace(chr(10),' ') or '未知期刊')}</span>"
             f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{html.escape(p['title'])}</b>"
             f"<div class='mut'>{html.escape(p.get('authors') or '')}</div>"
             + (f"<div style='font-size:16px'>💡 {html.escape(summary)}</div>" if summary else "")
@@ -95,8 +131,8 @@ def paper_card(p, note=""):
 def project_card(p, with_outputs_form=True):
     actions = ""
     if with_outputs_form:
-        report = (f"<a href='{html.escape(p['report_url'])}' target='_blank' title='基金委大数据平台结题报告'>"
-                  f"<button class='secondary' type='button'>📄 结题报告</button></a> "
+        report = (f"<a class='btnlink' href='{html.escape(p['report_url'])}' target='_blank' title='基金委大数据平台结题报告'>"
+                  f"📄 结题报告</a> "
                   if p.get('report_url') else "")
         outputs_label = f"📚 成果论文 · {p['outputs']}" if p.get('outputs') is not None else "📚 成果论文"
         actions = (f"<div style='margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center'>{report}"
@@ -114,13 +150,7 @@ def project_card(p, with_outputs_form=True):
             f"{p.get('year') or ''}–{p.get('end_year') or ''} · {p.get('amount') or ''}万</div>"
             + actions + "</div>")
 
-def cleanup_block(c):
-    n = c.execute("SELECT COUNT(*) n FROM papers WHERE score=0 OR directions='nsfc'").fetchone()["n"]
-    if not n:
-        return ""
-    return (f"<form method='post' action='/cleanup' onsubmit=\"return confirm('删除 {n} 条低质量历史文献？')\">"
-            f"<button style='background:#b45309'>清理低质量历史文献（{n} 条）</button></form>")
-
+_LI = re.compile(r"^(-|\*|\d+[.、])\s*")
 def render_answer(text, rows):
     """轻量 Markdown 渲染：标题/加粗/列表/引用上标，每行先转义防注入。"""
     out, in_list = [], False
@@ -139,14 +169,14 @@ def render_answer(text, rows):
             out.append(f"<h4>{line.lstrip('# ')}</h4>")
         elif re.match(r"^(-|\*)\s", line) or re.match(r"^\d+[.、]\s", line):
             if not in_list: out.append("<ul>"); in_list = True
-            out.append(f"<li>{re.sub(r'^(-|\*|\d+[.、])\s*', '', line)}</li>")
+            out.append(f"<li>{_LI.sub('', line)}</li>")
         else:
             if in_list: out.append("</ul>"); in_list = False
             out.append(f"<p>{line}</p>")
     if in_list: out.append("</ul>")
     return "".join(out)
 
-def ensure_summaries(c, rows, limit=20):
+def ensure_summaries(c, rows, limit=30):
     """为缺中文要点的文献批量生成并落库缓存；无模型时静默降级。"""
     missing = [r for r in rows if not r.get("summary")][:limit]
     if not missing:
@@ -163,14 +193,16 @@ def top_row(c):
     cards = []
     seen = set()
     for tier, name, issn in core.top_journals():
-        if name in seen or tier == "领域顶刊":
+        key = (issn or name).upper()
+        if key in seen or tier == "领域顶刊":
             continue
-        seen.add(name)
-        row = c.execute("SELECT COUNT(*) n FROM papers WHERE lower(journal)=lower(?)", (name,)).fetchone()
-        latest = c.execute("SELECT title,date FROM papers WHERE lower(journal)=lower(?) ORDER BY date DESC LIMIT 1",
-                           (name,)).fetchone()
+        seen.add(key)
+        row = c.execute("SELECT COUNT(*) n FROM papers WHERE COALESCE(hidden,0)=0 AND (lower(journal)=lower(?) OR upper(COALESCE(issn,''))=?)",
+                        (name, (issn or "").upper())).fetchone()
+        latest = c.execute("SELECT title,date FROM papers WHERE COALESCE(hidden,0)=0 AND (lower(journal)=lower(?) OR upper(COALESCE(issn,''))=? ) ORDER BY date DESC LIMIT 1",
+                           (name, (issn or "").upper())).fetchone()
         grey = " grey" if not row["n"] else ""
-        sub = (f"{row['n']} 篇 · 最新 {html.escape(latest['date'] or '')}<br>{html.escape((latest['title'] or '')[:60])}"
+        sub = (f"{row['n']} 篇 · 最新 {html.escape(latest['date'] or '')}<br>{html.escape((latest['title'] or '')[:60] + ('…' if len(latest['title'] or '') > 60 else ''))}"
                if row["n"] and latest else "待采集")
         cards.append(f"<a class='topcard{grey}' href='/top?j={urllib.parse.quote(name)}'>"
                      f"<b>{html.escape(name)}</b><div class='mut'>{sub}</div></a>")
@@ -193,12 +225,12 @@ class H(BaseHTTPRequestHandler):
         c = core.db()
         if u.path == "/":
             dirs = core.load_directions()
-            total = c.execute("SELECT COUNT(*) n FROM papers").fetchone()["n"]
-            rows = c.execute("SELECT * FROM papers ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 30").fetchall()
-            body = (f"<h2><span class='seal'>雷</span>文献雷达日报 · {time.strftime('%Y-%m-%d')}</h2><p class='mut'>本地库共 {total} 篇。"
-                    f"方向：{'、'.join(d['name'] for d in dirs)}（各方向时间窗见配置，冷门方向放长）</p>"
+            total = c.execute("SELECT COUNT(*) n FROM papers WHERE COALESCE(hidden,0)=0").fetchone()["n"]
+            rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 30").fetchall()
+            body = (f"<h2><span class='seal'>雷</span>文献雷达日报 · {time.strftime('%Y-%m-%d')} · {solar_note()}</h2><p class='mut'>本地库共 {total} 篇。"
+                    f"方向：{'、'.join(d['name'] for d in dirs)}（每个方向回看不同天数，冷门方向回看更久）</p>"
                     f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
-                    + cleanup_block(c))
+)
             body += top_row(c)
             dicts = [dict(r) for r in rows]
             ensure_summaries(c, dicts)
@@ -206,8 +238,11 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page("文献雷达", body, "/"))
         elif u.path == "/top":
             j = q.get("j", [""])[0]
+            issns = {i.upper() for _, n, i in core.top_journals() if core.norm_journal(n) == core.norm_journal(j)}
             rows = [dict(r) for r in c.execute(
-                "SELECT * FROM papers WHERE lower(journal)=lower(?) ORDER BY date DESC LIMIT 50", (j,))]
+                "SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY date DESC")
+                if core.norm_journal(r["journal"]) == core.norm_journal(j)
+                or (r["issn"] or "").upper() in issns][:50]
             ensure_summaries(c, rows)
             body = (f"<h2><span class='seal'>雷</span>{html.escape(j)} · 顶刊文献</h2>"
                     f"<p class='mut'>本库收录 {len(rows)} 篇，按日期排序。</p>"
@@ -224,14 +259,14 @@ class H(BaseHTTPRequestHandler):
             direction = q.get("direction", [""])[0]; year = q.get("year", [""])[0]
             journal = q.get("journal", [""])[0]; fmt = q.get("export", [""])[0]
             only_top = q.get("top", [""])[0] == "1"
-            rows = [dict(r) for r in c.execute("SELECT * FROM papers ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC")]
+            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC")]
             dirs = core.load_directions()
             dir_name = next((d["name"] for d in dirs if d["id"] == direction), "")
             filtered = [r for r in rows
                         if (not direction or direction in (r["directions"] or ""))
                         and (not year or str(r["year"]) == year)
-                        and (not journal or journal.lower() in html.unescape(r["journal"] or "").lower())
-                        and (not only_top or core.is_top_journal(r["journal"]))]
+                        and (not journal or core.norm_journal(r["journal"]) == core.norm_journal(journal))
+                        and (not only_top or core.is_top_journal(r["journal"], r.get("issn")))]
             if fmt in ("csv", "bibtex", "gbt"):
                 if fmt == "csv":
                     buf = io.StringIO(); w = csv.writer(buf)
@@ -252,7 +287,7 @@ class H(BaseHTTPRequestHandler):
                 if not items:
                     return f"<h3>{title}</h3><p class='mut'>暂无数据</p>"
                 mx = max((v for _, v in items), default=0) or 1
-                out = [f"<h3>{title}</h3><p class='mut'>点击条目可下钻</p>"]
+                out = [f"<h3>{title}</h3>" + ("<p class='mut'>点击条目可下钻</p>" if link_fn else "")]
                 for k, v in items:
                     bar = (f"<span style='display:inline-block;background:#6b4c9a;height:16px;border-radius:3px;"
                            f"width:{max(4, v/mx*320):.0f}px;vertical-align:middle'></span> <b>{v}</b>")
@@ -269,6 +304,8 @@ class H(BaseHTTPRequestHandler):
                 year_counts = sorted(_c.Counter(r["year"] for r in rows if r["year"] and r["year"] <= cur_year).items())
                 jcount = _c.Counter(html.unescape(r["journal"]) for r in rows if r["journal"])
                 top_counts = [(j, n) for j, n in jcount.most_common() if core.is_top_journal(j)]
+                from .tools import bibliometrics as _bm
+                kw_counts = _bm(rows)["keywords"][:12]
                 svg, _ = knowledge_graph(rows)
                 body = ("<h2><span class='seal'>衡</span>文献计量 · 全库总览</h2>"
                         f"<p>本地库共 <b>{len(rows)}</b> 篇。</p>"
@@ -279,6 +316,7 @@ class H(BaseHTTPRequestHandler):
                                lambda k: f"/tools?journal={urllib.parse.quote(str(k))}")
                         + bars(jcount.most_common(12), "谁在发 · 全部期刊 Top 12",
                                lambda k: f"/tools?journal={urllib.parse.quote(str(k))}")
+                        + bars(kw_counts, "在谈什么 · 标题关键词 Top 12")
                         + "<h3>在谈什么 · 知识图谱</h3>" + svg
                         + "<p class='mut'>连线为同一篇文献内的概念共现，线宽=共现篇数。</p>")
             else:
@@ -300,9 +338,12 @@ class H(BaseHTTPRequestHandler):
                         f"<select name='journal'>{opts(journals, journal, '全部期刊')}</select>"
                         f"<label><input type='checkbox' name='top' value='1' {'checked' if only_top else ''} style='width:auto'> 只看顶刊</label>"
                         "<button>筛选</button></form>"
-                        f"<p class='mut'>导出：<a href='/tools?direction={direction}&journal={urllib.parse.quote(journal)}&export=csv'>CSV</a> · "
-                        f"<a href='/tools?direction={direction}&journal={urllib.parse.quote(journal)}&export=bibtex'>BibTeX</a> · "
-                        f"<a href='/tools?direction={direction}&journal={urllib.parse.quote(journal)}&export=gbt'>GB/T 7714</a></p>"
+                        "<p class='mut'>导出：" + " · ".join(
+                            "<a href='/tools?" + urllib.parse.urlencode(
+                                {k: v for k, v in [("direction", direction), ("year", year),
+                                 ("journal", journal), ("top", "1" if only_top else ""), ("export", fmt)] if v})
+                            + f"'>{label}</a>"
+                            for fmt, label in [("csv", "CSV"), ("bibtex", "BibTeX"), ("gbt", "GB/T 7714")]) + "</p>"
                         + bibliometrics_html(filtered)
                         + "<h3>知识图谱</h3>" + svg
                         + "<h3>文献列表</h3>" + "".join(paper_card(r) for r in filtered[:30]))
@@ -344,7 +385,7 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page("国自然", body, "/nsfc"))
         elif u.path == "/favorites":
             c = core.db()
-            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE fav=1 ORDER BY fetched_at DESC")]
+            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE fav=1 ORDER BY COALESCE(fav_at,fetched_at) DESC")]
             body = ("<h2><span class='seal'>藏</span>收藏夹</h2><p class='mut'>你标记感兴趣的文献，点卡片上的收藏可取消。</p>"
                     + ("".join(paper_card(r) for r in rows) or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
             self.send_html(page("收藏夹", body, "/favorites"))
@@ -360,18 +401,26 @@ class H(BaseHTTPRequestHandler):
                 except Exception:
                     episodes = []
             def ep_card(e):
-                expired = e.get("expires", "") < datetime.date.today().isoformat()
+                try:
+                    exp = datetime.date.fromisoformat(str(e.get("expires", "")).replace("/", "-"))
+                    expired = exp < datetime.date.today()
+                except Exception:
+                    expired = True
                 if expired:
                     player = ("<div style='opacity:.45;filter:grayscale(1);pointer-events:none'>"
                               "<audio controls style='width:100%;margin-top:8px'></audio></div>"
-                              "<p class='mut'>本期音频链接已过期（保留2天），以下为简报文字版。</p>")
+                              "<p class='mut'>本期音频链接已过期（保留2天）" + ("，以下为简报文字版。" if e.get("summary") else "。") + "</p>")
                 else:
                     player = (f"<audio controls preload='none' style='width:100%;margin-top:8px' "
-                              f"src='{html.escape(e.get('url',''))}'></audio>"
+                              f"src='/audio-proxy?u={urllib.parse.quote(e.get('url',''), safe='')}'></audio>"
                               f"<p class='mut'>云端在线播放，不用下载；链接保留2天，至 {html.escape(e.get('expires',''))}。</p>")
-                img = (f"<img src='{html.escape(e['image'])}' style='max-width:100%;border-radius:10px;margin:8px 0'>"
+                cap = e.get("image_caption", "")
+                img = (f"<img src='{html.escape(e['image'])}' alt='{html.escape(cap or '简报配图')}' "
+                       f"style='max-width:100%;border-radius:10px;margin:8px 0'>"
+                       + (f"<div class='mut'>{html.escape(cap)}</div>" if cap else "")
                        if e.get("image") else "")
-                summary = (f"<h3>简报文字版</h3>{img}<p>{html.escape(e['summary'])}</p>"
+                summary = ("<h3>简报文字版</h3>" + img + "".join(
+                               f"<p>{html.escape(par)}</p>" for par in str(e["summary"]).splitlines() if par.strip())
                            if e.get("summary") else "")
                 return (f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
                         f"<span class='mut'>{html.escape(e.get('date',''))}</span><br>{player}{summary}</div>")
@@ -382,9 +431,31 @@ class H(BaseHTTPRequestHandler):
                 for f in files if f != "latest.mp3")
             body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
                     "<p class='mut'>每周一文献雷达后生成约 5 分钟中文音频简报，筛选当周新论文到中心主线，附深读候选排序。"
-                    "最新一期存云端（GitHub），点击直接在线播放不用下载；每周更新覆盖旧期，只保留最新。</p>"
+                    "最新一期存云端，点击直接在线播放不用下载；每周更新覆盖旧期，只保留最新。</p>"
                     + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成并发布到云端。</div>"))
             self.send_html(page("音频简报", body, "/audio"))
+        elif u.path == "/audio-proxy":
+            import urllib.request as _ur
+            target = q.get("u", [""])[0]
+            allowed = set()
+            fp = os.path.join(core.ROOT, "config", "audio_feed.json")
+            if os.path.exists(fp):
+                try:
+                    allowed = {e.get("url", "") for e in json.load(open(fp, encoding="utf-8")).get("episodes", [])}
+                except Exception:
+                    allowed = set()
+            if target not in allowed:
+                self.send_html(page("未找到", "<h2>音频不存在</h2>"), 404); return
+            try:
+                req = _ur.Request(target, headers={"User-Agent": "HetuWorkbench/1.1"})
+                with _ur.urlopen(req, timeout=30) as r:
+                    data = r.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(data))); self.end_headers()
+                self.wfile.write(data)
+            except Exception as e:
+                self.send_html(page("音频加载失败", f"<h2>音频加载失败</h2><p>{html.escape(str(e))}</p>"), 502)
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
             path = os.path.join(core.ROOT, "data", "audio", name)
@@ -416,11 +487,20 @@ class H(BaseHTTPRequestHandler):
         _u = urllib.parse.urlparse(self.path)
         if _u.path in ("/fav", "/feedback"):
             f = self.form(); c = core.db()
-            pid = int(f.get("id", ["0"])[0] or 0)
+            try:
+                pid = int(f.get("id") or 0); v = int(f.get("v") or 0)
+            except ValueError:
+                self.send_error(400); return
             if _u.path == "/fav":
-                c.execute("UPDATE papers SET fav=1-COALESCE(fav,0) WHERE id=?", (pid,))
+                c.execute("UPDATE papers SET fav=1-COALESCE(fav,0), "
+                          "fav_at=CASE WHEN COALESCE(fav,0)=0 THEN ? ELSE fav_at END WHERE id=?",
+                          (time.strftime("%Y-%m-%d %H:%M:%S"), pid))
             else:
-                c.execute("UPDATE papers SET feedback=? WHERE id=?", (int(f.get("v",["0"])[0]), pid))
+                if v not in (-1, 0, 1):
+                    self.send_error(400); return
+                cur = c.execute("SELECT feedback FROM papers WHERE id=?", (pid,)).fetchone()
+                new_v = 0 if cur and (cur["feedback"] or 0) == v and v != 0 else v  # 再点 toggle 回 0
+                c.execute("UPDATE papers SET feedback=? WHERE id=?", (new_v, pid))
             c.commit()
             self.send_response(303); self.send_header("Location", self.headers.get("Referer", "/")); self.end_headers()
             return
@@ -445,7 +525,7 @@ class H(BaseHTTPRequestHandler):
                     for p in papers:
                         core.upsert(c, p); added += 1
                     c.commit()  # 每方向短事务，不长持写锁
-            rows = c.execute("SELECT * FROM papers ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 15").fetchall()
+            rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 15").fetchall()
             notes = model.summarize([dict(r) for r in rows])
             body = (f"<h2>采集完成</h2><p>本次入库/更新 {added} 篇"
                     + ("，已生成智能要点。" if notes else "（无智能要点，显示摘要摘录）。") + "</p>"
@@ -453,22 +533,6 @@ class H(BaseHTTPRequestHandler):
                     + "".join(paper_card(dict(r), notes.get(i, "")) for i, r in enumerate(rows))
                     + "<p><a href='/'>← 返回雷达首页</a></p>")
             self.send_html(page("采集结果", body, "/"))
-        elif u.path == "/cleanup":
-            cur = c.execute("DELETE FROM papers WHERE score=0 OR directions='nsfc'")
-            c.execute("DELETE FROM papers_fts WHERE rowid NOT IN (SELECT id FROM papers)")
-            c.commit()
-            self.send_html(page("清理完成", f"<h2>已删除 {cur.rowcount} 条低质量历史文献</h2>"
-                                "<p><a href='/'>← 返回雷达</a></p>", "/"))
-        elif u.path == "/top":
-            j = q.get("j", [""])[0]
-            rows = [dict(r) for r in c.execute(
-                "SELECT * FROM papers WHERE lower(journal)=lower(?) ORDER BY date DESC LIMIT 50", (j,))]
-            ensure_summaries(c, rows)
-            body = (f"<h2><span class='seal'>雷</span>{html.escape(j)} · 顶刊文献</h2>"
-                    f"<p class='mut'>本库收录 {len(rows)} 篇，按日期排序。</p>"
-                    + ("".join(paper_card(r) for r in rows) or "<p>暂无收录，采集后自动更新。</p>")
-                    + "<p><a href='/'>← 返回雷达</a></p>")
-            self.send_html(page(j, body, "/"))
         elif u.path == "/qa":
             q = f.get("q", "").strip()
             # 中文问句转英文关键词：方向配置中英对照 + 模型提取
@@ -478,6 +542,14 @@ class H(BaseHTTPRequestHandler):
                 if any(k in q for k in kws if re.search(r"[一-鿿]", k)):
                     terms += [k for k in kws if not re.search(r"[一-鿿]", k)]
             terms += re.findall(r"[A-Za-z][A-Za-z\- ]{2,}", q)
+            # P2-14 本地概念补全：过程/环境词同义词
+            for cn, ens in [("繁殖", ["spawning", "reproduction"]), ("产卵", ["spawning"]),
+                            ("水文", ["hydrology", "flow regime"]), ("流量", ["discharge", "flow"]),
+                            ("水温", ["water temperature"]), ("上溯", ["upstream migration", "fish passage"]),
+                            ("栖息地", ["habitat"]), ("生境", ["habitat"]), ("水华", ["algal bloom"]),
+                            ("拆坝", ["dam removal"]), ("过鱼", ["fish passage"])]:
+                if cn in q:
+                    terms += [e for e in ens if e not in terms]
             if not terms:
                 extracted = model.chat(
                     "把下列科研问题转成 3-6 个英文检索关键词，须覆盖：研究对象物种/系统 + 研究的过程或现象 + "
@@ -498,11 +570,15 @@ class H(BaseHTTPRequestHandler):
             if len(rows) < 3 and terms:  # 本地不足，在线补查
                 try:
                     online = openalex_search(" ".join(terms[:4]), rows=8)
+                    n_online = 0
                     for p in online:
                         p["directions"] = []
                         if p["title"] and all(p["title"] != r["title"] for r in rows):
-                            rows.append(p)
-                    online_note = "本地命中不足，已在线检索 OpenAlex 补充（结果未入库）。"
+                            p["score"] = 1
+                            p["id"] = core.upsert(c, p)  # 入库回填 id，卡片可收藏/反馈
+                            rows.append(p); n_online += 1
+                    c.commit()
+                    online_note = f"本地命中不足，已在线检索 OpenAlex 补充 {n_online} 篇并入库。"
                 except Exception as e:
                     online_note = f"在线补查失败：{e}"
             kw_info = "、".join(f"{t}（{counts.get(t, 0)}）" for t in terms) or "无"
@@ -515,7 +591,8 @@ class H(BaseHTTPRequestHandler):
                                 for i, r in enumerate(rows))
             ans, status = model.chat_status(f"问题：{q}\n\n文献：\n{listing}\n\n依据文献回答，每条论断后标 [序号]。")
             if ans:
-                body += (f"<h3>回答</h3><p class='mut'>依据 {len(rows)} 篇文献。</p>"
+                n_local = len(rows) - (n_online if 'n_online' in dir() else 0)
+                body += (f"<h3>回答</h3><p class='mut'>依据 {len(rows)} 篇文献（本地 {n_local} 篇 + 在线补充 {len(rows)-n_local} 篇）。</p>"
                          f"<div class='card'>{render_answer(ans, rows)}</div>")
             else:
                 body += f"<h3>回答</h3><p class='mut'>{html.escape(status)}，以下为检索到的相关文献片段。</p>"
@@ -578,8 +655,17 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 papers, err = [], str(e)
             fill_abstracts_openalex(papers)
+            qterms = [t.lower() for t in re.findall(r"[A-Za-z][A-Za-z\-]{2,}", q)]
             for p in papers:
-                p["directions"] = ["nsfc-package"]; core.upsert(c, p)
+                p["directions"] = ["nsfc-package"]
+                text = ((p.get("title") or "") + " " + (p.get("abstract") or "")).lower()
+                hits = sum(1 for t in qterms if t in text)
+                if core.is_top_journal(p.get("journal"), p.get("issn")) or \
+                        (core.is_core_journal(p.get("journal"), p.get("issn")) and hits >= 2):
+                    p["score"] = max(p.get("score") or 0, hits)
+                else:
+                    p["pending"] = True  # D-1：未过门槛标 pending(hidden) 不进榜
+                p["id"] = core.upsert(c, p)
             c.commit()
             listing = "\n".join(f"[{i+1}] {p['title']}（{p['journal']}, {p['year']}）{p['abstract'][:300]}"
                                 for i, p in enumerate(papers[:20]))
@@ -594,60 +680,6 @@ class H(BaseHTTPRequestHandler):
             body += (f"<h3>参考文献（GB/T 7714）</h3><pre>{html.escape(gbt7714(papers))}</pre>"
                      f"<h3>BibTeX</h3><pre>{html.escape(bibtex(papers))}</pre>")
             self.send_html(page("申报文献包", body, "/nsfc"))
-        elif u.path == "/favorites":
-            c = core.db()
-            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE fav=1 ORDER BY fetched_at DESC")]
-            body = ("<h2><span class='seal'>藏</span>收藏夹</h2><p class='mut'>你标记感兴趣的文献，点卡片上的收藏可取消。</p>"
-                    + ("".join(paper_card(r) for r in rows) or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
-            self.send_html(page("收藏夹", body, "/favorites"))
-        elif u.path == "/audio":
-            audio_dir = os.path.join(core.ROOT, "data", "audio")
-            files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
-                if os.path.isdir(audio_dir) else []
-            feed_path = os.path.join(core.ROOT, "config", "audio_feed.json")
-            episodes = []
-            if os.path.exists(feed_path):
-                try:
-                    episodes = json.load(open(feed_path, encoding="utf-8")).get("episodes", [])
-                except Exception:
-                    episodes = []
-            def ep_card(e):
-                expired = e.get("expires", "") < datetime.date.today().isoformat()
-                if expired:
-                    player = ("<div style='opacity:.45;filter:grayscale(1);pointer-events:none'>"
-                              "<audio controls style='width:100%;margin-top:8px'></audio></div>"
-                              "<p class='mut'>本期音频链接已过期（保留2天），以下为简报文字版。</p>")
-                else:
-                    player = (f"<audio controls preload='none' style='width:100%;margin-top:8px' "
-                              f"src='{html.escape(e.get('url',''))}'></audio>"
-                              f"<p class='mut'>云端在线播放，不用下载；链接保留2天，至 {html.escape(e.get('expires',''))}。</p>")
-                img = (f"<img src='{html.escape(e['image'])}' style='max-width:100%;border-radius:10px;margin:8px 0'>"
-                       if e.get("image") else "")
-                summary = (f"<h3>简报文字版</h3>{img}<p>{html.escape(e['summary'])}</p>"
-                           if e.get("summary") else "")
-                return (f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
-                        f"<span class='mut'>{html.escape(e.get('date',''))}</span><br>{player}{summary}</div>")
-            items = "".join(ep_card(e) for e in episodes)
-            items += "".join(
-                f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
-                f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
-                for f in files if f != "latest.mp3")
-            body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
-                    "<p class='mut'>每周一文献雷达后生成约 5 分钟中文音频简报，筛选当周新论文到中心主线，附深读候选排序。"
-                    "最新一期存云端（GitHub），点击直接在线播放不用下载；每周更新覆盖旧期，只保留最新。</p>"
-                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成并发布到云端。</div>"))
-            self.send_html(page("音频简报", body, "/audio"))
-        elif u.path == "/audio-file":
-            name = os.path.basename(q.get("f", [""])[0])
-            path = os.path.join(core.ROOT, "data", "audio", name)
-            if name.endswith(".mp3") and os.path.isfile(path):
-                data = open(path, "rb").read()
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/mpeg")
-                self.send_header("Content-Length", str(len(data))); self.end_headers()
-                self.wfile.write(data)
-            else:
-                self.send_html(page("未找到", "<h2>音频不存在</h2>"), 404)
         elif u.path == "/settings":
             path = os.path.join(core.ROOT, "config", "local.json")
             old = core.load_local()

@@ -95,7 +95,7 @@ def reverse_lookup(grant_no):
     ]
     for name, url in queries:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/0.2"})
+            req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/1.1"})
             with urllib.request.urlopen(req, timeout=30) as r:
                 data = json.load(r)
             if name == "europepmc":
@@ -122,7 +122,7 @@ def reverse_lookup(grant_no):
         if key:
             params["api_key"] = key
         url = "https://api.openalex.org/works?" + urllib.parse.urlencode(params)
-        req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/0.3"})
+        req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/1.1"})
         with urllib.request.urlopen(req, timeout=30) as r:
             data = json.load(r)
         for w in data.get("results", []):
@@ -171,7 +171,7 @@ def search_openalex(keyword, rows=25):
     data = None
     for attempt in range(2):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/0.4"})
+            req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/1.1"})
             with urllib.request.urlopen(req, timeout=30) as r:
                 data = json.load(r)
             break

@@ -45,6 +45,11 @@ def summarize(papers):
     if not out:
         return {}
     result = {}
-    for num, text in re.findall(r"\[(\d+)\]\s*([^\[\]]+)", out):
-        result[int(num) - 1] = text.strip()
+    for line in out.splitlines():
+        m = re.match(r"^\s*\[?(\d+)[\].、）)]\s*(.+)$", line)
+        if not m:
+            continue
+        text = re.sub(r"\s*\[\d+\]\s*$", "", m.group(2)).strip()
+        if len(text) >= 4 and not re.fullmatch(r"[。.、，,；;：:！!？?\s]+", text):
+            result[int(m.group(1)) - 1] = text
     return result
