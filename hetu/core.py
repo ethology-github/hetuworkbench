@@ -19,7 +19,14 @@ def db():
 def upsert(c, p):
     doi = (p.get("doi") or "").lower().replace("https://doi.org/", "").strip() or None
     key = doi or ("title:" + re.sub(r"\W+", "", (p.get("title") or "").lower())[:80])
-    cur = c.execute("SELECT id FROM papers WHERE doi=?", (key,)).fetchone()
+    cur = c.execute("SELECT id, directions, abstract FROM papers WHERE doi=?", (key,)).fetchone()
+    if cur:  # 合并方向标签，不覆盖；摘要只补不删
+        old = [x for x in (cur["directions"] or "").split(",") if x]
+        for d in p.get("directions", []):
+            if d not in old: old.append(d)
+        p = dict(p); p["directions"] = old
+        if not p.get("abstract") and cur["abstract"]:
+            p["abstract"] = cur["abstract"]
     vals = (key, p.get("title",""), p.get("authors",""), p.get("journal",""),
             p.get("year"), p.get("date",""), p.get("abstract",""), p.get("url",""),
             p.get("source",""), ",".join(p.get("directions",[])), p.get("score",0),
@@ -63,3 +70,21 @@ def load_local():
     if os.path.exists(p):
         return json.load(open(p, encoding="utf-8"))
     return {}
+
+
+def search_keywords(c, terms, limit=8):
+    """多关键词命中数排序检索。返回 (rows, {term: 命中数})。"""
+    terms = [t for t in terms if t]
+    if not terms: return [], {}
+    cond = " OR ".join("(title LIKE ? OR abstract LIKE ?)" for _ in terms)
+    args = [x for t in terms for x in (f"%{t}%", f"%{t}%")]
+    rows = c.execute(f"SELECT * FROM papers WHERE {cond}", args).fetchall()
+    counts = {t: 0 for t in terms}
+    scored = []
+    for r in rows:
+        text = ((r["title"] or "") + " " + (r["abstract"] or "")).lower()
+        hits = [t for t in terms if t.lower() in text]
+        for t in hits: counts[t] += 1
+        scored.append((len(hits), r["score"] or 0, r))
+    scored.sort(key=lambda x: (-x[0], -x[1]))
+    return [r for _, _, r in scored[:limit]], counts

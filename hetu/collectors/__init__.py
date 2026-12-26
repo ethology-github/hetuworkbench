@@ -1,9 +1,17 @@
 """采集器：Crossref（主力，免费无 key）+ OpenAlex（可选 key）+ 顶刊 ISSN 监控。
 只收集公开元数据与摘要，遵守限速。"""
-import json, re, time, urllib.parse, urllib.request
+import json, re, threading, time, urllib.error, urllib.parse, urllib.request
 from ..core import load_local
 
-UA = {"User-Agent": "HetuWorkbench/0.1 (local research tool; mailto:user@example.com)"}
+UA = {"User-Agent": "HetuWorkbench/0.4 (local research tool)"}
+# Crossref 礼貌池并发上限 3、3 次/秒：全局信号量 + 节流，避免 429 丢方向
+_SEM = threading.Semaphore(3)
+_LAST = [0.0]; _LOCK = threading.Lock()
+def _throttle():
+    with _LOCK:
+        wait = _LAST[0] + 0.34 - time.time()
+        if wait > 0: time.sleep(wait)
+        _LAST[0] = time.time()
 TOP_JOURNALS = {  # 顶刊热点监控（Crossref ISSN 通道，替代爬官网）
     "Nature": "0028-0836", "Science": "0036-8075",
     "Nature Communications": "2041-1723", "Nature Climate Change": "1758-678X",
@@ -11,15 +19,24 @@ TOP_JOURNALS = {  # 顶刊热点监控（Crossref ISSN 通道，替代爬官网�
 }
 
 def _get(url):
-    for attempt in range(3):
+    last = None
+    for attempt in range(4):
         try:
-            req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return json.load(r)
-        except Exception as e:
-            if attempt == 2 or "429" not in str(e):
-                raise
-            time.sleep(3 * (attempt + 1))
+            with _SEM:
+                _throttle()
+                req = urllib.request.Request(url, headers=UA)
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return json.load(r)
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code != 429 or attempt == 3: raise
+            retry = e.headers.get("Retry-After") if e.headers else None
+            time.sleep(float(retry) if retry and str(retry).isdigit() else 2 ** attempt * 2)
+        except (TimeoutError, urllib.error.URLError) as e:
+            last = e
+            if attempt == 3: raise
+            time.sleep(2 ** attempt * 2)
+    raise last
 
 def _clean(s):
     return re.sub(r"<[^>]+>", " ", s or "").replace("\n", " ").strip()
@@ -41,7 +58,7 @@ def _crossref_item(it, source):
             "url": it.get("URL", ""), "source": source}
 
 def crossref_search(query, rows=25, since=None, issn=None):
-    params = {"query.bibliographic": query, "rows": rows, "mailto": "hetu-workbench@example.com",
+    params = {"query.title": query, "rows": rows,
               "select": "DOI,title,author,container-title,published,published-online,abstract,URL"}
     filt = ["type:journal-article", f"until-pub-date:{time.strftime('%Y-%m-%d')}"]
     if since: filt.append(f"from-pub-date:{since}")
@@ -85,11 +102,19 @@ def collect_direction(direction, since, rows=25):
                 errors.append(f"{name}: {e}")
             time.sleep(0.4)
     kws = [k.lower() for k in direction.get("keywords", [])]
+    kept = []
     for p in papers.values():
+        if re.search(r"publisher correction|correction to|erratum|retraction", p["title"], re.I):
+            continue
         text = (p["title"] + " " + p["abstract"]).lower()
-        p["score"] = sum(2 if k in p["title"].lower() else 1 for k in kws if k in text)
+        hits = [k for k in kws if k in text]
+        if not hits:
+            continue  # 关键词零命中不进日报，避免模糊检索噪声
+        p["score"] = sum(2 if k in p["title"].lower() else 1 for k in hits)
+        p["hit_reason"] = "、".join(hits)
         p["directions"] = [direction["id"]]
-    return sorted(papers.values(), key=lambda x: -x["score"]), errors
+        kept.append(p)
+    return sorted(kept, key=lambda x: -x["score"]), errors
 
 def collect_top_journals(keywords, since, rows=40):
     """顶刊热点：Nature/Science 等按 ISSN 拉新文，关键词筛相关。"""
@@ -106,3 +131,31 @@ def collect_top_journals(keywords, since, rows=40):
             errors.append(f"{journal}: {e}")
         time.sleep(0.4)
     return out, errors
+
+
+def fill_abstracts_openalex(papers):
+    """用 OpenAlex 按 DOI 批量补全缺失摘要（需 key）。"""
+    key = load_local().get("openalex_key") or ""
+    missing = [p for p in papers if not p.get("abstract") and p.get("doi")]
+    if not key or not missing:
+        return 0
+    filled = 0
+    for i in range(0, len(missing), 25):
+        batch = missing[i:i+25]
+        params = {"filter": "doi:" + "|".join(p["doi"] for p in batch),
+                  "per-page": 25, "api_key": key,
+                  "select": "doi,abstract_inverted_index"}
+        try:
+            data = _get("https://api.openalex.org/works?" + urllib.parse.urlencode(params))
+        except Exception:
+            continue
+        by_doi = {}
+        for w in data.get("results", []):
+            inv = w.get("abstract_inverted_index") or {}
+            words = sorted(((j, word) for word, idxs in inv.items() for j in idxs))
+            by_doi[(w.get("doi") or "").replace("https://doi.org/", "").lower()] = " ".join(x for _, x in words)
+        for p in batch:
+            ab = by_doi.get(p["doi"].lower())
+            if ab:
+                p["abstract"] = ab; filled += 1
+    return filled

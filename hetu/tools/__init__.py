@@ -56,14 +56,22 @@ GRAPH_LEXICON = {
 }
 
 def knowledge_graph(papers):
+    """共现图谱：连线只连同一篇文献内共同出现的相邻列概念，线宽=共现次数。"""
     counts = {cat: collections.Counter() for cat in GRAPH_LEXICON}
+    cooc = collections.Counter()
+    cats = list(GRAPH_LEXICON)
     for p in papers:
         text = ((p.get("title") or "") + " " + (p.get("abstract") or "")).lower()
-        for cat, terms in GRAPH_LEXICON.items():
-            for t in terms:
-                if t.lower() in text:
-                    counts[cat][t] += 1
-    cats = list(GRAPH_LEXICON)
+        present = []
+        for cat in cats:
+            hits = [t for t in GRAPH_LEXICON[cat] if t.lower() in text]
+            for t in hits:
+                counts[cat][t] += 1
+            present.append(hits)
+        for ci in range(3):
+            for a in present[ci]:
+                for b in present[ci + 1]:
+                    cooc[((cats[ci], a), (cats[ci + 1], b))] += 1
     col_w, row_h, top = 240, 34, 46
     max_rows = max((len(counts[c]) for c in cats), default=1) or 1
     w, h = col_w * 4, top + max_rows * row_h + 16
@@ -78,13 +86,11 @@ def knowledge_graph(papers):
             positions[(cat, term)] = (x, y)
             svg.append(f'<circle cx="{x}" cy="{y}" r="{min(16, 6 + n)}" fill="{colors[ci]}" opacity="0.75"/>'
                        f'<text x="{x}" y="{y + 30}" text-anchor="middle" font-size="12">{html.escape(term)} ({n})</text>')
-    for ci in range(3):
-        for (cat, term), (x, y) in list(positions.items()):
-            if cat != cats[ci]:
-                continue
-            for (cat2, term2), (x2, y2) in list(positions.items()):
-                if cat2 == cats[ci + 1]:
-                    svg.append(f'<line x1="{x+14}" y1="{y}" x2="{x2-14}" y2="{y2}" stroke="#cbd5d1" stroke-width="1"/>')
+    for (a, b), n in cooc.items():
+        if a in positions and b in positions:
+            x, y = positions[a]; x2, y2 = positions[b]
+            svg.append(f'<line x1="{x+14}" y1="{y}" x2="{x2-14}" y2="{y2}" stroke="#94a3b8" '
+                       f'stroke-width="{min(5, n)}" opacity="0.55"><title>共现 {n} 篇</title></line>')
     svg.append("</svg>")
     return "".join(svg), {c: dict(counts[c]) for c in cats}
 

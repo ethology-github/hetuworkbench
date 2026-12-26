@@ -11,5 +11,6 @@
   "reservoir operation",
   "生态调度",
   "生态流量"
- ]
+ ],
+ "window_days": 365
 }
