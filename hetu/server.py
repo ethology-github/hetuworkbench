@@ -1,6 +1,6 @@
 """河图科研工作台本地服务：python3 -m hetu.server → http://127.0.0.1:8765
 仅标准库。脚本优先，模型可选。定位日常工作与文献管理。"""
-import csv, html, io, json, os, re, time, urllib.parse
+import csv, datetime, html, io, json, os, re, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import core, model
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
@@ -338,11 +338,23 @@ class H(BaseHTTPRequestHandler):
                     episodes = json.load(open(feed_path, encoding="utf-8")).get("episodes", [])
                 except Exception:
                     episodes = []
-            items = "".join(
-                f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
-                f"<span class='mut'>{html.escape(e.get('date',''))} · 云端在线播放</span><br>"
-                f"<audio controls preload='none' style='width:100%;margin-top:8px' src='{html.escape(e.get('url',''))}'></audio></div>"
-                for e in episodes)
+            def ep_card(e):
+                expired = e.get("expires", "") < datetime.date.today().isoformat()
+                if expired:
+                    player = ("<div style='opacity:.45;filter:grayscale(1);pointer-events:none'>"
+                              "<audio controls style='width:100%;margin-top:8px'></audio></div>"
+                              "<p class='mut'>本期音频链接已过期（保留2天），以下为简报文字版。</p>")
+                else:
+                    player = (f"<audio controls preload='none' style='width:100%;margin-top:8px' "
+                              f"src='{html.escape(e.get('url',''))}'></audio>"
+                              f"<p class='mut'>云端在线播放，不用下载；链接保留2天，至 {html.escape(e.get('expires',''))}。</p>")
+                img = (f"<img src='{html.escape(e['image'])}' style='max-width:100%;border-radius:10px;margin:8px 0'>"
+                       if e.get("image") else "")
+                summary = (f"<h3>简报文字版</h3>{img}<p>{html.escape(e['summary'])}</p>"
+                           if e.get("summary") else "")
+                return (f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
+                        f"<span class='mut'>{html.escape(e.get('date',''))}</span><br>{player}{summary}</div>")
+            items = "".join(ep_card(e) for e in episodes)
             items += "".join(
                 f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
@@ -561,11 +573,23 @@ class H(BaseHTTPRequestHandler):
                     episodes = json.load(open(feed_path, encoding="utf-8")).get("episodes", [])
                 except Exception:
                     episodes = []
-            items = "".join(
-                f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
-                f"<span class='mut'>{html.escape(e.get('date',''))} · 云端在线播放</span><br>"
-                f"<audio controls preload='none' style='width:100%;margin-top:8px' src='{html.escape(e.get('url',''))}'></audio></div>"
-                for e in episodes)
+            def ep_card(e):
+                expired = e.get("expires", "") < datetime.date.today().isoformat()
+                if expired:
+                    player = ("<div style='opacity:.45;filter:grayscale(1);pointer-events:none'>"
+                              "<audio controls style='width:100%;margin-top:8px'></audio></div>"
+                              "<p class='mut'>本期音频链接已过期（保留2天），以下为简报文字版。</p>")
+                else:
+                    player = (f"<audio controls preload='none' style='width:100%;margin-top:8px' "
+                              f"src='{html.escape(e.get('url',''))}'></audio>"
+                              f"<p class='mut'>云端在线播放，不用下载；链接保留2天，至 {html.escape(e.get('expires',''))}。</p>")
+                img = (f"<img src='{html.escape(e['image'])}' style='max-width:100%;border-radius:10px;margin:8px 0'>"
+                       if e.get("image") else "")
+                summary = (f"<h3>简报文字版</h3>{img}<p>{html.escape(e['summary'])}</p>"
+                           if e.get("summary") else "")
+                return (f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
+                        f"<span class='mut'>{html.escape(e.get('date',''))}</span><br>{player}{summary}</div>")
+            items = "".join(ep_card(e) for e in episodes)
             items += "".join(
                 f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
