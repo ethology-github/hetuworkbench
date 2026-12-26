@@ -30,13 +30,29 @@ pre{white-space:pre-wrap;background:#fbf7ec;border:1px solid #e3d9c6;border-radi
 .topcard{flex:0 0 190px;background:#fffdf7;border:1px solid #d9c9a3;border-top:3px solid #b8860b;border-radius:8px;padding:12px;text-decoration:none;color:#2b2118}
 .topcard.grey{opacity:.5;border-top-color:#cbb}
 sup.cite{color:#b03a2e;font-weight:700}
+main{animation:fadein .45s ease}
+@keyframes fadein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.card{box-shadow:0 1px 3px rgba(80,60,30,.08),0 8px 24px -12px rgba(80,60,30,.18);transition:transform .18s ease,box-shadow .18s ease}
+.card:hover{transform:translateY(-2px);box-shadow:0 2px 6px rgba(80,60,30,.1),0 16px 32px -12px rgba(80,60,30,.28)}
+aside{background:linear-gradient(180deg,#22344a 0%,#2c3e50 45%,#6b4c9a 100%)}
+aside a{transition:background .15s ease,transform .15s ease}
+aside a:hover{background:rgba(255,255,255,.12);transform:translateX(3px)}
+h2{font-size:24px;letter-spacing:1px;border-bottom:2px solid #d9c9a3;padding-bottom:8px}
+h3{color:#4a3a6b;letter-spacing:1px}
+button{transition:transform .12s ease,box-shadow .12s ease;box-shadow:0 4px 14px -6px rgba(74,58,107,.6)}
+button:hover{transform:translateY(-1px)}
+button:active{transform:translateY(0)}
+.topcard{transition:transform .18s ease,box-shadow .18s ease;box-shadow:0 6px 18px -10px rgba(120,90,20,.45)}
+.topcard:hover{transform:translateY(-3px) scale(1.02)}
+.tag{letter-spacing:.5px}
+::selection{background:#e8dcc0}
 #menuBtn{display:none}
 @media(max-width:720px){.layout{display:block}aside{width:100%}aside nav{display:none}aside.open nav{display:block}
 aside .verse{display:none}
 #menuBtn{display:block;background:rgba(255,255,255,.2);margin-bottom:10px}}"""
 
 NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/tools", "📊 文献计量"),
-       ("/nsfc", "🏛 国自然"), ("/settings", "⚙️ 设置")]
+       ("/nsfc", "🏛 国自然"), ("/audio", "🎧 音频简报"), ("/settings", "⚙️ 设置")]
 
 def page(title, body, cur="/"):
     nav = "".join(f"<a href='{u}' class='{'on' if u == cur else ''}'>{n}</a>" for u, n in NAV)
@@ -311,6 +327,30 @@ class H(BaseHTTPRequestHandler):
                         + ("".join(project_card({**p, "end_year": None, "outputs": None}) for p in projects)
                            or "<p class='mut'>暂无，先查询或到「学科代码统计」页导入。</p>"))
             self.send_html(page("国自然", body, "/nsfc"))
+        elif u.path == "/audio":
+            audio_dir = os.path.join(core.ROOT, "data", "audio")
+            files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
+                if os.path.isdir(audio_dir) else []
+            items = "".join(
+                f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
+                f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
+                for f in files)
+            body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
+                    "<p class='mut'>每周一文献雷达后生成约 5 分钟中文音频简报，筛选当周新论文到中心主线，附深读候选排序。"
+                    "把 mp3 放到工作台 data/audio/ 目录即在此列出播放。</p>"
+                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成，放入 data/audio/ 后刷新本页即可播放。</div>"))
+            self.send_html(page("音频简报", body, "/audio"))
+        elif u.path == "/audio-file":
+            name = os.path.basename(q.get("f", [""])[0])
+            path = os.path.join(core.ROOT, "data", "audio", name)
+            if name.endswith(".mp3") and os.path.isfile(path):
+                data = open(path, "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(data))); self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_html(page("未找到", "<h2>音频不存在</h2>"), 404)
         elif u.path == "/settings":
             cfg = core.load_local()
             self.send_html(page("设置",
@@ -498,6 +538,30 @@ class H(BaseHTTPRequestHandler):
             body += (f"<h3>参考文献（GB/T 7714）</h3><pre>{html.escape(gbt7714(papers))}</pre>"
                      f"<h3>BibTeX</h3><pre>{html.escape(bibtex(papers))}</pre>")
             self.send_html(page("申报文献包", body, "/nsfc"))
+        elif u.path == "/audio":
+            audio_dir = os.path.join(core.ROOT, "data", "audio")
+            files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
+                if os.path.isdir(audio_dir) else []
+            items = "".join(
+                f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
+                f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
+                for f in files)
+            body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
+                    "<p class='mut'>每周一文献雷达后生成约 5 分钟中文音频简报，筛选当周新论文到中心主线，附深读候选排序。"
+                    "把 mp3 放到工作台 data/audio/ 目录即在此列出播放。</p>"
+                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成，放入 data/audio/ 后刷新本页即可播放。</div>"))
+            self.send_html(page("音频简报", body, "/audio"))
+        elif u.path == "/audio-file":
+            name = os.path.basename(q.get("f", [""])[0])
+            path = os.path.join(core.ROOT, "data", "audio", name)
+            if name.endswith(".mp3") and os.path.isfile(path):
+                data = open(path, "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(data))); self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_html(page("未找到", "<h2>音频不存在</h2>"), 404)
         elif u.path == "/settings":
             path = os.path.join(core.ROOT, "config", "local.json")
             old = core.load_local()
