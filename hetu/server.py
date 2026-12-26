@@ -4,7 +4,8 @@ import html, json, os, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import core, model
 from .collectors import collect_direction, collect_top_journals, crossref_search
-from .tools import trend_tool, bibtex, gbt7714
+from .tools import bibliometrics_html, knowledge_graph, bibtex, gbt7714
+from . import nsfc as nsfc_mod
 
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f4f7f5;color:#17352b;margin:0;line-height:1.7}
 header{background:linear-gradient(135deg,#064e3b,#0f766e);color:#fff;padding:18px 28px}
@@ -20,7 +21,7 @@ def page(title, body):
             f"<title>{title} · 河图科研工作台</title><style>{CSS}</style></head><body>"
             f"<header><b style='font-size:19px'>🌊 河图科研工作台</b><nav style='margin-top:6px'>"
             f"<a href='/'>📡 文献雷达</a><a href='/qa'>📚 知识库问答</a><a href='/tools'>🧰 流域工具箱</a>"
-            f"<a href='/nsfc'>🎯 国自然文献包</a><a href='/settings'>⚙️ 设置</a></nav></header>"
+            f"<a href='/nsfc'>🎯 国自然文献包</a><a href='/nsfc-history'>🏛 国自然历史项目</a><a href='/settings'>⚙️ 设置</a></nav></header>"
             f"<main>{body}</main></body></html>")
 
 def paper_card(p, note=""):
@@ -62,10 +63,36 @@ class H(BaseHTTPRequestHandler):
                 "<form method='post' action='/qa'><input name='q' placeholder='例如：拆坝后鱼类上溯受什么因素影响？'>"
                 "<button>提问</button></form>"))
         elif u.path == "/tools":
-            self.send_html(page("流域工具箱",
-                "<h2>流域工具箱 · 趋势检验</h2><p class='mut'>粘贴两列数据（年份,数值），脚本计算 Mann-Kendall 趋势与 Sen 斜率并绘图，零 token。</p>"
-                "<form method='post' action='/tools'><textarea name='data' rows='10' "
-                "placeholder='2015,12.3&#10;2016,12.8&#10;…'></textarea><button>计算</button></form>"))
+            rows = [dict(r) for r in c.execute("SELECT * FROM papers").fetchall()]
+            svg, _ = knowledge_graph(rows)
+            self.send_html(page("工具箱",
+                "<h2>🧰 文献计量分析</h2>" + bibliometrics_html(rows)
+                + "<h2>🕸 知识图谱（流域 → 压力 → 响应 → 方法）</h2>" + svg
+                + "<p class='mut'>由脚本按词表标注本地库文献自动生成，节点大小=出现频次。</p>"))
+        elif u.path == "/nsfc-history":
+            st = nsfc_mod.stats()
+            links = "".join(f"<div class='card'><a href='{url}' target='_blank'><b>{name}</b></a>"
+                            f"<div class='mut'>{desc}</div></div>" for name, url, desc in nsfc_mod.GUIDE_LINKS)
+            years = "、".join(f"{r['year']}年 {r['n']}项" for r in st["by_year"]) or "暂无"
+            codes = "、".join(f"{r['code']} {r['name']} {r['n']}项" for r in st["by_code"]) or "暂无"
+            projects = nsfc_mod.list_projects(q.get("q", [""])[0])
+            plist = "".join(f"<div class='card'><span class='tag'>{html.escape(p['grant_no'])}</span>"
+                            f"<span class='tag'>{html.escape(p['code_norm'] or '')}</span>"
+                            f"<b>{html.escape(p['title'])}</b><div class='mut'>{html.escape(p['pi'] or '')} · "
+                            f"{html.escape(p['org'] or '')} · {p['year'] or ''} · {p['amount'] or ''}万</div></div>"
+                            for p in projects)
+            self.send_html(page("国自然历史项目",
+                "<h2>🏛 国自然历史项目辅助</h2>"
+                "<p class='mut'>结题报告全文 2014 年起在基金委大数据平台与国家科技报告系统公开。"
+                "官方平台无公开 API，请在下列平台检索后把项目清单导入本地库，再做跨年统计与成果反查。</p>"
+                + links
+                + f"<div class='card'><b>本地项目库：{st['total']} 项</b><div>按批准年度：{years}</div>"
+                  f"<div>按学科代码（已归一二级口径，消除 2019–2020 代码调整影响）：{codes}</div></div>"
+                + "<h3>导入项目清单</h3><p class='mut'>粘贴 CSV/TSV，列序：批准号,项目名称,负责人,依托单位,学科代码,批准年度,金额(万),项目类型,摘要</p>"
+                  "<form method='post' action='/nsfc-import'><textarea name='data' rows='6'></textarea><button>导入</button></form>"
+                + "<h3>批准号反查成果论文</h3><p class='mut'>结题报告成果清单常只写题名无 DOI，靠批准号在论文致谢/资助信息中反查。</p>"
+                  "<form method='post' action='/nsfc-reverse'><input name='grant' placeholder='例如 41771000'><button>反查</button></form>"
+                + "<h3>项目清单</h3>" + (plist or "<p class='mut'>暂无，先导入。</p>")))
         elif u.path == "/nsfc":
             self.send_html(page("国自然文献包",
                 "<h2>国自然文献包</h2><p class='mut'>输入方向关键词（英文效果最佳），生成近 5 年文献清单、热点素材与引用导出。</p>"
@@ -125,10 +152,21 @@ class H(BaseHTTPRequestHandler):
                      else "<p class='mut'>未配置模型，以下为检索到的相关文献片段：</p>")
             body += "".join(paper_card(r) for r in rows)
             self.send_html(page("问答", body))
-        elif u.path == "/tools":
-            svg, msg = trend_tool(f.get("data", ""))
-            self.send_html(page("工具箱", f"<h2>趋势检验结果</h2><p>{html.escape(msg)}</p>{svg or ''}"
-                                          "<p><a href='/tools'>← 再算一组</a></p>"))
+        elif u.path == "/nsfc-import":
+            n = nsfc_mod.import_projects(f.get("data", ""))
+            self.send_html(page("导入完成", f"<h2>已导入 {n} 项</h2><p><a href='/nsfc-history'>← 返回历史项目</a></p>"))
+        elif u.path == "/nsfc-reverse":
+            grant = f.get("grant", "")
+            out, errors = nsfc_mod.reverse_lookup(grant)
+            body = f"<h2>批准号 {html.escape(grant)} 反查成果</h2>"
+            body += "".join(f"<div class='card'><span class='tag'>{html.escape(r['via'])}</span>"
+                            f"<b>{html.escape(r['title'])}</b><div class='mut'>{html.escape(r['journal'])} "
+                            f"{r['year'] or ''} " + (f"<a href='https://doi.org/{html.escape(r['doi'])}' target='_blank'>DOI</a>" if r['doi'] else "")
+                            + "</div></div>" for r in out) or "<p>未反查到带该批准号致谢/资助信息的论文（覆盖率有限，不代表无成果）。</p>"
+            if errors:
+                body += f"<p class='mut'>通道提示：{html.escape('; '.join(errors))}</p>"
+            body += "<p><a href='/nsfc-history'>← 返回</a></p>"
+            self.send_html(page("反查结果", body))
         elif u.path == "/nsfc":
             q = f.get("q", "")
             since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 5 * 365 * 86400))
