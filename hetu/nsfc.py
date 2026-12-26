@@ -116,3 +116,45 @@ GUIDE_LINKS = [
     ("国家科技报告服务系统 nstrs.cn", "https://www.nstrs.cn/",
      "同一批结题报告的科技报告汇交版，注册后可看公开全文。"),
 ]
+
+NSFC_FUNDER = "F4320321001"  # OpenAlex 中 NSFC 资助方 ID，数据来源标注 nsfc_kd
+
+def search_openalex(keyword, rows=25):
+    """国自然项目在线查询：OpenAlex awards（数据溯源 nsfc_kd，即基金委大数据平台）。
+    需用户自备免费 OpenAlex key（设置页填写）；无 key 时共享额度常耗尽。"""
+    from .core import load_local
+    key = load_local().get("openalex_key", "")
+    params = {"filter": f"funder.id:{NSFC_FUNDER}", "search": keyword, "per-page": rows}
+    if key:
+        params["api_key"] = key
+    url = "https://api.openalex.org/awards?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/0.3"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.load(r)
+    out = []
+    for a in data.get("results", []):
+        pi = a.get("lead_investigator") or {}
+        out.append({
+            "grant_no": a.get("funder_award_id") or "", "title": a.get("display_name") or "",
+            "pi": (pi.get("family_name", "") + pi.get("given_name", "")),
+            "org": (pi.get("affiliation") or {}).get("name", ""),
+            "year": a.get("start_year"), "end_year": a.get("end_year"),
+            "amount": round(a["amount"] / 10000, 1) if a.get("amount") else None,
+            "type": a.get("funder_scheme") or "",
+            "outputs": a.get("funded_outputs_count") or 0,
+            "report_url": a.get("landing_page_url") or "",
+        })
+    return data.get("meta", {}).get("count", 0), out
+
+def save_search_results(projects):
+    c = db(); _init(c); n = 0
+    for p in projects:
+        if not p["grant_no"]:
+            continue
+        c.execute("""INSERT OR REPLACE INTO nsfc_projects
+            (grant_no,title,pi,org,code_raw,code_norm,year,amount,type,abstract,report_url,source)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (p["grant_no"], p["title"], p["pi"], p["org"], "", "", p["year"],
+             p["amount"], p["type"], "", p["report_url"], "openalex-nsfc_kd"))
+        n += 1
+    c.commit(); return n

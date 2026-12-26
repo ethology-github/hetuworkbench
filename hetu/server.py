@@ -88,6 +88,8 @@ class H(BaseHTTPRequestHandler):
                 + links
                 + f"<div class='card'><b>本地项目库：{st['total']} 项</b><div>按批准年度：{years}</div>"
                   f"<div>按学科代码（已归一二级口径，消除 2019–2020 代码调整影响）：{codes}</div></div>"
+                + "<h3>在线查询国自然项目</h3><p class='mut'>经 OpenAlex awards 查询（数据溯源基金委大数据平台 nsfc_kd，含批准号/负责人/单位/金额/结题报告链接）。需在设置页填免费 OpenAlex key。</p>"
+                  "<form method='post' action='/nsfc-search'><input name='q' placeholder='例如：黑水河 / 水华 / 生态调度'><button>查询并入库</button></form>"
                 + "<h3>导入项目清单</h3><p class='mut'>粘贴 CSV/TSV，列序：批准号,项目名称,负责人,依托单位,学科代码,批准年度,金额(万),项目类型,摘要</p>"
                   "<form method='post' action='/nsfc-import'><textarea name='data' rows='6'></textarea><button>导入</button></form>"
                 + "<h3>批准号反查成果论文</h3><p class='mut'>结题报告成果清单常只写题名无 DOI，靠批准号在论文致谢/资助信息中反查。</p>"
@@ -152,6 +154,23 @@ class H(BaseHTTPRequestHandler):
                      else "<p class='mut'>未配置模型，以下为检索到的相关文献片段：</p>")
             body += "".join(paper_card(r) for r in rows)
             self.send_html(page("问答", body))
+        elif u.path == "/nsfc-search":
+            q = f.get("q", "")
+            try:
+                total, projects = nsfc_mod.search_openalex(q)
+                saved = nsfc_mod.save_search_results(projects)
+                body = f"<h2>「{html.escape(q)}」国自然项目查询</h2><p>共 {total} 项，显示并入库 {saved} 项。</p>"
+                body += "".join(f"<div class='card'><span class='tag'>{html.escape(p['grant_no'])}</span>"
+                                f"<span class='tag'>{html.escape(p['type'])}</span><b>{html.escape(p['title'])}</b>"
+                                f"<div class='mut'>{html.escape(p['pi'])} · {html.escape(p['org'])} · "
+                                f"{p['year']}–{p['end_year']} · {p['amount']}万 · 成果 {p['outputs']} 项 "
+                                + (f"<a href='{html.escape(p['report_url'])}' target='_blank'>结题报告（基金委平台）</a>" if p['report_url'] else "")
+                                + "</div></div>" for p in projects)
+            except Exception as e:
+                body = (f"<h2>查询失败</h2><p>{html.escape(str(e))}</p>"
+                        "<p class='mut'>多为未填 OpenAlex key 且共享额度耗尽：到 openalex.org 免费注册 key 后在设置页填写。</p>")
+            body += "<p><a href='/nsfc-history'>← 返回历史项目</a></p>"
+            self.send_html(page("国自然查询", body))
         elif u.path == "/nsfc-import":
             n = nsfc_mod.import_projects(f.get("data", ""))
             self.send_html(page("导入完成", f"<h2>已导入 {n} 项</h2><p><a href='/nsfc-history'>← 返回历史项目</a></p>"))
