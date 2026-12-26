@@ -131,12 +131,18 @@ def reverse_lookup(grant_no):
                             "journal": src, "year": w.get("publication_year"), "via": "OpenAlex 批准号"})
     except Exception as e:
         errors.append(f"openalex: {e}")
-    seen, out = set(), []
+    merged = {}
     for r in results:
-        k = r["doi"] or r["title"]
-        if k and k not in seen:
-            seen.add(k); out.append(r)
-    return out, errors
+        k = (r["doi"] or r["title"]).lower()
+        if k in merged:
+            vias = merged[k]["via"].split(" + ")
+            if r["via"] not in vias:
+                merged[k]["via"] = " + ".join(vias + [r["via"]])
+            if not merged[k].get("doi") and r.get("doi"):
+                merged[k].update(r)
+        else:
+            merged[k] = dict(r)
+    return list(merged.values()), errors
 
 GUIDE_LINKS = [
     ("基金委大数据知识管理平台 kd.nsfc.cn", "https://kd.nsfc.cn/",

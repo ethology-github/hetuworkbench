@@ -34,7 +34,10 @@ def page(title, body, cur="/"):
             f"<title>{title} · 河图科研工作台</title><style>{CSS}</style></head><body>"
             f"<div class='layout'><aside id='side'><div class='brand'>🌊 河图科研工作台</div>"
             f"<button id='menuBtn' onclick=\"document.getElementById('side').classList.toggle('open')\">☰ 菜单</button>"
-            f"<nav>{nav}</nav></aside><main>{body}</main></div></body></html>")
+            f"<nav>{nav}</nav></aside><main>{body}</main></div>"
+            "<script>document.querySelectorAll('form').forEach(function(f){"
+            "f.addEventListener('submit',function(){var b=f.querySelector('button');"
+            "if(b){b.disabled=true;b.textContent='处理中…';}});});</script></body></html>")
 
 def paper_card(p, note=""):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
@@ -63,6 +66,13 @@ def project_card(p, with_outputs_form=True):
                f"<button style='background:#b91c1c'>删除</button></form>" if with_outputs_form else "")
             + "</div>")
 
+def cleanup_block(c):
+    n = c.execute("SELECT COUNT(*) n FROM papers WHERE score=0 OR directions='nsfc'").fetchone()["n"]
+    if not n:
+        return ""
+    return (f"<form method='post' action='/cleanup' onsubmit=\"return confirm('删除 {n} 条低质量历史文献？')\">"
+            f"<button style='background:#b45309'>清理低质量历史文献（{n} 条）</button></form>")
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send_html(self, s, code=200):
@@ -84,7 +94,8 @@ class H(BaseHTTPRequestHandler):
             rows = c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC LIMIT 30").fetchall()
             body = (f"<h2>文献雷达日报 · {time.strftime('%Y-%m-%d')}</h2><p class='mut'>本地库共 {total} 篇。"
                     f"方向：{'、'.join(d['name'] for d in dirs)}（各方向时间窗见配置，冷门方向放长）</p>"
-                    f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>")
+                    f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
+                    + cleanup_block(c))
             body += "".join(paper_card(dict(r)) for r in rows) or "<p>库中暂无文献，点上方按钮采集。</p>"
             self.send_html(page("文献雷达", body, "/"))
         elif u.path == "/qa":
@@ -117,15 +128,20 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Content-Disposition", f"attachment; filename=hetu-export.{fmt if fmt=='csv' else 'txt'}")
                 self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
                 return
-            years = sorted({r["year"] for r in rows if r["year"]}, reverse=True)
-            journals = sorted({r["journal"] for r in rows if r["journal"]})
+            cur_year = int(time.strftime("%Y"))
+            years = sorted({r["year"] for r in rows if r["year"] and r["year"] <= cur_year}, reverse=True)
+            import collections as _c
+            jcount = _c.Counter(html.unescape(r["journal"]) for r in rows if r["journal"])
+            journals = [j for j, _ in jcount.most_common(30)]
             def opts(vals, cur, label):
                 return f"<option value=''>{label}</option>" + "".join(
                     f"<option value='{html.escape(str(v))}' {'selected' if str(v)==cur else ''}>{html.escape(str(v))}</option>" for v in vals)
             svg, _ = knowledge_graph(filtered)
             body = ("<h2>📊 文献计量分析</h2>"
                     "<form method='get' action='/tools'>"
-                    f"<select name='direction'>{opts([d['id'] for d in dirs], direction, '全部方向')}</select>"
+                    f"<select name='direction'><option value=''>全部方向</option>"
+                    + "".join(f"<option value='{d['id']}' {'selected' if d['id']==direction else ''}>{html.escape(d['name'])}</option>" for d in dirs)
+                    + "</select>"
                     f"<select name='year'>{opts(years, year, '全部年份')}</select>"
                     f"<select name='journal'>{opts(journals, journal, '全部期刊')}</select>"
                     "<button>筛选</button></form>"
@@ -207,10 +223,10 @@ class H(BaseHTTPRequestHandler):
                     name, (papers, errs) = job.result()
                     if errs:
                         failed.append(f"{name}：{'; '.join(errs[:2])}")
-                    fill_abstracts_openalex(papers)
+                    fill_abstracts_openalex(papers)  # 网络调用在事务外
                     for p in papers:
                         core.upsert(c, p); added += 1
-            c.commit()
+                    c.commit()  # 每方向短事务，不长持写锁
             rows = c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC LIMIT 15").fetchall()
             notes = model.summarize([dict(r) for r in rows])
             body = (f"<h2>采集完成</h2><p>本次入库/更新 {added} 篇"
@@ -219,6 +235,12 @@ class H(BaseHTTPRequestHandler):
                     + "".join(paper_card(dict(r), notes.get(i, "")) for i, r in enumerate(rows))
                     + "<p><a href='/'>← 返回雷达首页</a></p>")
             self.send_html(page("采集结果", body, "/"))
+        elif u.path == "/cleanup":
+            cur = c.execute("DELETE FROM papers WHERE score=0 OR directions='nsfc'")
+            c.execute("DELETE FROM papers_fts WHERE rowid NOT IN (SELECT id FROM papers)")
+            c.commit()
+            self.send_html(page("清理完成", f"<h2>已删除 {cur.rowcount} 条低质量历史文献</h2>"
+                                "<p><a href='/'>← 返回雷达</a></p>", "/"))
         elif u.path == "/qa":
             q = f.get("q", "").strip()
             # 中文问句转英文关键词：方向配置中英对照 + 模型提取
@@ -229,12 +251,22 @@ class H(BaseHTTPRequestHandler):
                     terms += [k for k in kws if not re.search(r"[一-鿿]", k)]
             terms += re.findall(r"[A-Za-z][A-Za-z\- ]{2,}", q)
             if not terms:
-                extracted = model.chat(f"把下列科研问题转成 3-5 个英文检索关键词，逗号分隔，只输出关键词：{q}")
+                extracted = model.chat(
+                    "把下列科研问题转成 3-6 个英文检索关键词，须覆盖：研究对象物种/系统 + 研究的过程或现象 + "
+                    f"环境要素/方法，每个概念可给同义词。逗号分隔，只输出关键词：{q}")
                 if extracted:
                     terms = [t.strip() for t in extracted.replace("，", ",").split(",") if t.strip()]
             rows, counts = core.search_keywords(c, terms, 8) if terms else ([], {})
             rows = [dict(r) for r in rows]
             online_note = ""
+            vocab = {k.lower() for d in core.load_directions() for k in d.get("keywords", [])}
+            meaningful = any(t.lower() in vocab or any(w in t.lower() for w in vocab)
+                             or counts.get(t, 0) > 0 for t in terms)
+            if not rows and not meaningful:
+                body = (f"<h2>「{html.escape(q)}」</h2><p>未检索到相关文献，问题中未识别出可检索的科研关键词。</p>"
+                        "<p class='mut'>可试的英文关键词：dam removal、fish passage、ecological flow、algal bloom、"
+                        "sturgeon spawning；或用中文描述研究对象与现象再问。</p>")
+                self.send_html(page("问答", body, "/qa")); return
             if len(rows) < 3 and terms:  # 本地不足，在线补查
                 try:
                     online = openalex_search(" ".join(terms[:4]), rows=8)
@@ -266,8 +298,17 @@ class H(BaseHTTPRequestHandler):
             try:
                 total, projects = nsfc_mod.search_openalex(q)
                 saved = nsfc_mod.save_search_results(projects)
+                exact = [p for p in projects if q in (p["title"] or "")]
+                rest = [p for p in projects if p not in exact]
                 body = f"<h2>「{html.escape(q)}」国自然项目</h2><p>共 {total} 条记录，去重显示 {len(projects)} 项，入库 {saved} 项。</p>"
-                body += "".join(project_card(p) for p in projects) or "<p>未查到项目。</p>"
+                if exact and rest:
+                    body += f"<h3>精确匹配（标题含「{html.escape(q)}」，{len(exact)} 项）</h3>"
+                    body += "".join(project_card(p) for p in exact)
+                    body += (f"<h3>可能相关（{len(rest)} 项）</h3>"
+                             "<p class='mut'>以下项目标题不含完整查询词，可能为同名/近名流域（如黑河流域≠黑水河），引用前请核对标题。</p>")
+                    body += "".join(project_card(p) for p in rest)
+                else:
+                    body += "".join(project_card(p) for p in projects) or "<p>未查到项目。</p>"
             except Exception as e:
                 hint = ("共享额度耗尽或未填 key：到 openalex.org 用邮箱注册或 ORCID 登录获取免费 key，填入设置页。"
                         if "429" in str(e) or "budget" in str(e).lower() else "请检查网络后重试。")

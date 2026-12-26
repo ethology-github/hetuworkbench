@@ -3,9 +3,16 @@ import json, os, re, sqlite3, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(ROOT, "data", "hetu.db")
 
+_INITED = False
 def db():
+    global _INITED
     os.makedirs(os.path.dirname(DB), exist_ok=True)
-    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
+    c = sqlite3.connect(DB, timeout=10); c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA busy_timeout=10000")
+    if _INITED:
+        return c
+    _INITED = True
     c.executescript("""
     CREATE TABLE IF NOT EXISTS papers(
       id INTEGER PRIMARY KEY, doi TEXT UNIQUE, title TEXT, authors TEXT,

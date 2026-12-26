@@ -104,7 +104,7 @@ def collect_direction(direction, since, rows=25):
     kws = [k.lower() for k in direction.get("keywords", [])]
     kept = []
     for p in papers.values():
-        if re.search(r"publisher correction|correction to|erratum|retraction", p["title"], re.I):
+        if re.search(r"publisher correction|correction to|corrigendum|erratum|^correction$|retraction", p["title"], re.I):
             continue
         text = (p["title"] + " " + p["abstract"]).lower()
         hits = [k for k in kws if k in text]
