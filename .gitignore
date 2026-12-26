@@ -7,3 +7,4 @@ data/audio/*
 !data/audio/.gitkeep
 data/snapshots/*
 !data/snapshots/.gitkeep
+config/profile.json

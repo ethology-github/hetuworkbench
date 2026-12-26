@@ -151,5 +151,88 @@ def is_core_journal(journal, issn=""):
     if is_top_journal(journal, issn):
         return True
     j = norm_journal(journal); issn = (issn or "").strip().upper()
+    # 个性化期刊（初始化设置保存）并入收录白名单
     return any(j == norm_journal(name) or (issn and issn == (i or "").upper())
-               for name, i in core_journals())
+               for name, i in core_journals() + profile_journals())
+
+# ---------- 项目初始化 / 个性化 profile（本地 config/profile.json，不外发） ----------
+PROFILE_PATH = os.path.join(ROOT, "config", "profile.json")
+
+def load_profile():
+    if os.path.exists(PROFILE_PATH):
+        try:
+            return json.load(open(PROFILE_PATH, encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+def profile_exists():
+    return os.path.exists(PROFILE_PATH)
+
+def save_profile(profile):
+    json.dump(profile, open(PROFILE_PATH, "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+
+def profile_journals():
+    return [(j.get("name", ""), j.get("issn", ""))
+            for j in load_profile().get("journals", []) if j.get("name")]
+
+# 概念词 -> 期刊名子串（规则推荐用；无模型 key 时的主路径）
+_CONCEPTS = [
+    (["fish", "fisheries", "sturgeon", "aquatic", "鱼", "水产", "水生"],
+     ["fisheries", "hydrobiologia", "aquatic", "水生生物", "水产"]),
+    (["water", "hydrology", "hydrological", "river", "reservoir", "dam", "flow",
+      "水文", "水利", "河流", "水库", "流域", "生态流量", "调度"],
+     ["water", "hydrology", "水利", "水资源", "长江", "河海"]),
+    (["ecology", "ecological", "habitat", "biodiversity", "restoration", "生态", "生境", "栖息地", "修复"],
+     ["ecology", "ecological", "生态"]),
+    (["environment", "pollution", "contaminant", "microplastic", "pfas", "toxic",
+      "环境", "污染", "新污染物", "微塑料"],
+     ["environment", "pollution", "chemosphere", "hazardous", "环境"]),
+    (["algal", "cyanobacteria", "eutrophication", "bloom", "水华", "藻", "富营养"],
+     ["hydrobiologia", "aquatic", "湖泊", "水生生物", "ecology"]),
+    (["geography", "geomorphology", "land", "地理", "地貌", "土地", "自然资源"],
+     ["geograph", "geomorphology", "地理", "自然资源", "地球科学"]),
+    (["model", "machine learning", "neural", "physics-informed", "simulation",
+      "模型", "机器学习", "模拟", "智能"],
+     ["modelling", "modeling", "ecological indicators"]),
+    (["climate", "carbon", "气候", "碳"],
+     ["climate", "global and planetary"]),
+    (["great lakes", "lake", "湖泊"],
+     ["great lakes", "湖泊", "hydrobiologia"]),
+]
+
+def _tokens(text):
+    return [t for t in re.split(r"[^a-z0-9\u4e00-\u9fff]+", (text or "").lower()) if len(t) > 1]
+
+def recommend_journals(specialty, keywords, limit=15):
+    """规则推荐：专业+关键词 -> 核心刊候选打分排序。返回 [{name,issn,score,reason}]。
+    顶刊为共有必选，不在此列。"""
+    text = (specialty or "") + " " + " ".join(keywords or [])
+    low = text.lower()
+    toks = set(_tokens(text))
+    # 与方向配置的契合度：命中方向关键词/名称时，该方向概念加权
+    dir_boost = []
+    for d in load_directions():
+        dk = [k.lower() for k in d.get("keywords", [])]
+        if any(k in low for k in dk) or any(t in d.get("name", "") for t in toks if len(t) > 1):
+            dir_boost += dk + [d.get("name", "")]
+    boost_text = " ".join(dir_boost).lower()
+    out = []
+    for name, issn in core_journals():
+        nlow = name.lower()
+        score, reasons = 0, []
+        for t in toks:
+            if t in nlow:
+                score += 3; reasons.append("刊名含「%s」" % t)
+        for words, subs in _CONCEPTS:
+            hit = [w for w in words if w in low]
+            if hit and any(s in nlow for s in subs):
+                score += 2 + len(hit); reasons.append("与「%s」相关" % hit[0])
+            elif boost_text and any(w in boost_text for w in words) and any(s in nlow for s in subs):
+                score += 1; reasons.append("与匹配方向相关")
+        if score > 0:
+            out.append({"name": name, "issn": issn, "score": score,
+                        "reason": "；".join(dict.fromkeys(reasons))})
+    out.sort(key=lambda x: -x["score"])
+    return out[:limit]

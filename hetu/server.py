@@ -208,15 +208,92 @@ def top_row(c):
                      f"<b>{html.escape(name)}</b><div class='mut'>{sub}</div></a>")
     return "<h3>顶刊雷达</h3><div class='toprow'>" + "".join(cards) + "</div>"
 
+def split_terms(s):
+    return [x.strip() for x in re.split(r"[,，、;；\n]+", s or "") if x.strip()]
+
+def init_block(profile=None, recs=None, msg=""):
+    """项目初始化区块：专业/关键词 -> 推荐个性化期刊（顶刊共有必选）-> 勾选保存。"""
+    profile = profile if profile is not None else core.load_profile()
+    saved = {(j.get("name", ""), j.get("issn", "")) for j in profile.get("journals", [])}
+    top_names = []
+    seen = set()
+    for tier, name, issn in core.top_journals():
+        if (issn or name).upper() in seen:
+            continue
+        seen.add((issn or name).upper()); top_names.append(name)
+    h = ("<h3 id='init'>🧭 项目初始化设置</h3>"
+         "<p class='mut'>填你的专业/研究领域与关键词，系统推荐个性化期刊组合；"
+         "顶刊白名单为全员共有、始终收录，个性化期刊保存后并入你的收录白名单。"
+         "专业与关键词只存本机 config/profile.json，不外发；仅当你勾选「用模型推荐」且已填模型 key 时，"
+         "才会把专业、关键词与候选期刊名发送给模型接口（默认 api.agnes-ai.cn），不勾选则纯本地规则匹配。</p>")
+    if msg:
+        h += f"<div class='card'>{html.escape(msg)}</div>"
+    h += ("<form method='post' action='/profile-recommend'>"
+          f"<label>专业 / 研究领域</label><input name='specialty' value='{html.escape(profile.get('specialty',''))}' placeholder='例如：鱼类生态学 / 水文水资源 / 环境化学'>"
+          f"<label>关键词（中英文，逗号分隔）</label><input name='keywords' value='{html.escape(', '.join(profile.get('keywords', [])))}' placeholder='例如：sturgeon, fish passage, 中华鲟'>"
+          f"<label>国自然关注范围关键词（逗号分隔，申报文献包/项目检索默认带入）</label>"
+          f"<input name='nsfc_keywords' value='{html.escape(', '.join(profile.get('nsfc_keywords', [])))}' placeholder='例如：dam removal fish habitat, 黑水河'>"
+          "<label><input type='checkbox' name='use_model' value='1' style='width:auto'> 用模型推荐（需已填模型 key，失败自动降级规则匹配）</label><br>"
+          "<button class='secondary'>生成推荐期刊</button></form>")
+    h += ("<div class='card'><b>顶刊白名单（共有必选，始终收录）</b><div class='mut'>"
+          + "、".join(html.escape(n) for n in top_names) + "</div></div>")
+    # 推荐/已保存的勾选区
+    rows = {}
+    for r in recs or []:
+        rows[(r["name"], r.get("issn", ""))] = r
+    for name, issn in saved:
+        rows.setdefault((name, issn), {"name": name, "issn": issn, "reason": "已保存"})
+    if rows:
+        checks = "".join(
+            f"<label style='display:block'><input type='checkbox' name='journal' style='width:auto' "
+            f"value='{html.escape(name + '|' + issn)}' {'checked' if (name, issn) in saved or recs else ''}> "
+            f"{html.escape(name)} <span class='mut'>{html.escape(issn)} {html.escape(r.get('reason',''))}</span></label>"
+            for (name, issn), r in rows.items())
+        h += ("<form method='post' action='/profile-save'>"
+              f"<input type='hidden' name='specialty' value='{html.escape(profile.get('specialty',''))}'>"
+              f"<input type='hidden' name='keywords' value='{html.escape(', '.join(profile.get('keywords', [])))}'>"
+              f"<input type='hidden' name='nsfc_keywords' value='{html.escape(', '.join(profile.get('nsfc_keywords', [])))}'>"
+              f"<div class='card'><b>个性化期刊（勾选保存，可增删）</b>{checks}"
+              "<label>另加期刊（每行一本：刊名 或 刊名|ISSN）</label>"
+              "<textarea name='extra_journals' rows='3' placeholder='例如：Journal of Fish Biology|0022-1112'></textarea>"
+              "<button>保存初始化设置</button></div></form>")
+    elif saved:
+        h += "<p class='mut'>已保存个性化期刊 " + str(len(saved)) + " 本。</p>"
+    return h
+
+def model_recommend(specialty, keywords):
+    """模型推荐：只在候选核心刊内选，返回 [{name,issn,reason}]；失败返回 None 降级规则。"""
+    cands = core.core_journals()
+    listing = "\n".join(f"{i+1}. {n}" for i, (n, _) in enumerate(cands))
+    out = model.chat(
+        f"研究者专业：{specialty}\n关键词：{', '.join(keywords)}\n候选期刊：\n{listing}\n"
+        "从候选中选最相关的 10 本，只输出编号，每行一个，不要解释。",
+        system="你是科研期刊推荐助手，只从给定候选列表中选择。")
+    if not out:
+        return None
+    picked = []
+    for m in re.finditer(r"(\d+)", out):
+        i = int(m.group(1)) - 1
+        if 0 <= i < len(cands) and cands[i][0] not in [x["name"] for x in picked]:
+            picked.append({"name": cands[i][0], "issn": cands[i][1], "reason": "模型推荐"})
+    return picked or None
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send_html(self, s, code=200):
         b = s.encode(); self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _raw_form(self):
+        if not hasattr(self, "_form_cache"):
+            n = int(self.headers.get("Content-Length", 0))
+            self._form_cache = urllib.parse.parse_qs(self.rfile.read(n).decode())
+        return self._form_cache
     def form(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode()).items()}
+        return {k: v[0] for k, v in self._raw_form().items()}
+    def form_list(self, name):
+        return self._raw_form().get(name, [])
     def do_HEAD(self):
         self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
 
@@ -231,6 +308,11 @@ class H(BaseHTTPRequestHandler):
                     f"方向：{'、'.join(d['name'] for d in dirs)}（每个方向回看不同天数，冷门方向回看更久）</p>"
                     f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
 )
+            if not core.profile_exists():
+                body += ("<div class='card'><b>🧭 首次使用？先做项目初始化</b>"
+                         "<div class='mut'>填专业与关键词，系统推荐你的个性化期刊组合并设定国自然关注范围，"
+                         "采集与检索会更贴合你的方向。</div>"
+                         "<p><a class='btnlink' href='/settings#init'>去初始化设置</a></p></div>")
             body += top_row(c)
             dicts = [dict(r) for r in rows]
             ensure_summaries(c, dicts)
@@ -358,7 +440,9 @@ class H(BaseHTTPRequestHandler):
             if tab == "package":
                 body = ("<h2><span class='seal'>策</span>国自然 · 申报文献包</h2>" + tabs
                         + "<p class='mut'>输入方向关键词（英文效果最佳），生成近 5 年文献清单、热点素材与引用导出，写立项依据用。</p>"
-                          "<form method='post' action='/nsfc-package'><input name='q' placeholder='例如：dam removal fish habitat restoration'>"
+                          "<form method='post' action='/nsfc-package'><input name='q' value='"
+                          + html.escape(", ".join(core.load_profile().get("nsfc_keywords", [])))
+                          + "' placeholder='例如：dam removal fish habitat restoration（留空用初始化的国自然关键词）'>"
                           "<button>生成文献包</button></form>")
             elif tab == "stats":
                 st = nsfc_mod.stats()
@@ -378,7 +462,9 @@ class H(BaseHTTPRequestHandler):
                         + "<p class='mut'>输入关键词查项目，或输入 8 位批准号精确查；展开项目即列出其产出的成果论文。"
                           "数据经 OpenAlex awards（溯源基金委大数据平台 nsfc_kd），需在设置页填免费 OpenAlex key"
                           "（在 openalex.org 用邮箱注册或 ORCID 登录获取）。</p>"
-                          "<form method='post' action='/nsfc-search'><input name='q' placeholder='例如：黑水河 / 水华 / 51709225'>"
+                          "<form method='post' action='/nsfc-search'><input name='q' value='"
+                          + html.escape((core.load_profile().get("nsfc_keywords") or [""])[0])
+                          + "' placeholder='例如：黑水河 / 水华 / 51709225（留空用初始化关键词）'>"
                           "<button>查询项目</button></form>"
                         + "<h3>本地项目库</h3>"
                         + ("".join(project_card({**p, "end_year": None, "outputs": None}) for p in projects)
@@ -425,7 +511,7 @@ class H(BaseHTTPRequestHandler):
                 f"<label>模型名</label><input name='model_name' value='{html.escape(cfg.get('model_name') or model.DEFAULT_MODEL)}'>"
                 "<label>OpenAlex Key（可选，在 openalex.org 用邮箱注册或 ORCID 登录获取）</label>"
                 "<input type='password' name='openalex_key' placeholder='已保存则留空'>"
-                "<button>保存</button></form>", "/settings"))
+                "<button>保存</button></form>" + init_block(), "/settings"))
         else:
             self.send_html(page("未找到", "<h2>页面不存在</h2>"), 404)
 
@@ -462,6 +548,12 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/collect":
             from concurrent.futures import ThreadPoolExecutor
             dirs = core.load_directions()
+            _prof = core.load_profile()
+            if _prof.get("keywords"):
+                _en = [k for k in _prof["keywords"] if not re.search(r"[\u4e00-\u9fff]", k)]
+                dirs = dirs + [{"id": "profile", "name": "我的方向（初始化）",
+                                "queries_en": [" ".join(_en[:4])] if _en else [],
+                                "keywords": _prof["keywords"], "window_days": 180}]
             all_kw = [k for d in dirs for k in d.get("keywords", [])]
             added, failed = 0, []
             def run(d):
@@ -554,7 +646,7 @@ class H(BaseHTTPRequestHandler):
                 f"<div><span class='tag'>{i+1}</span></div>" + paper_card(r) for i, r in enumerate(rows))
             self.send_html(page("问答", body, "/qa"))
         elif u.path == "/nsfc-search":
-            q = f.get("q", "").strip()
+            q = f.get("q", "").strip() or (core.load_profile().get("nsfc_keywords") or [""])[0]
             if not q:
                 self.send_html(page("国自然查询", "<h2>请输入关键词或批准号</h2><p><a href='/nsfc'>← 返回</a></p>", "/nsfc"))
                 return
@@ -602,7 +694,7 @@ class H(BaseHTTPRequestHandler):
                 msg = f"导入失败：{e}"
             self.send_html(page("导入", f"<h2>{html.escape(msg)}</h2><p><a href='/nsfc?tab=stats'>← 返回</a></p>", "/nsfc"))
         elif u.path in ("/nsfc-package", "/nsfc"):
-            q = f.get("q", "")
+            q = f.get("q", "").strip() or ", ".join(core.load_profile().get("nsfc_keywords", []))
             since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 5 * 365 * 86400))
             try:
                 papers = crossref_search(q, rows=40, since=since); err = ""
@@ -634,6 +726,40 @@ class H(BaseHTTPRequestHandler):
             body += (f"<h3>参考文献（GB/T 7714）</h3><pre>{html.escape(gbt7714(papers))}</pre>"
                      f"<h3>BibTeX</h3><pre>{html.escape(bibtex(papers))}</pre>")
             self.send_html(page("申报文献包", body, "/nsfc"))
+        elif u.path == "/profile-recommend":
+            profile = {"specialty": f.get("specialty", "").strip(),
+                       "keywords": split_terms(f.get("keywords", "")),
+                       "nsfc_keywords": split_terms(f.get("nsfc_keywords", "")),
+                       "journals": core.load_profile().get("journals", [])}
+            recs, note = None, "规则匹配推荐（本地计算，未发送任何内容）。"
+            if f.get("use_model"):
+                recs = model_recommend(profile["specialty"], profile["keywords"])
+                note = ("模型推荐（已把专业、关键词与候选期刊名发送给模型接口）。" if recs
+                        else "模型推荐失败，已降级为本地规则匹配。")
+            if not recs:
+                recs = core.recommend_journals(profile["specialty"], profile["keywords"])
+            cfg = core.load_local()
+            body = ("<h2><span class='seal'>图</span>设置</h2>" + init_block(profile, recs, note)
+                    + "<p><a href='/settings'>← 返回设置</a></p>")
+            self.send_html(page("设置 · 初始化推荐", body, "/settings"))
+        elif u.path == "/profile-save":
+            journals = []
+            for v in self.form_list("journal"):
+                name, _, issn = v.partition("|")
+                if name.strip():
+                    journals.append({"name": name.strip(), "issn": issn.strip()})
+            for line in (f.get("extra_journals", "")).splitlines():
+                name, _, issn = line.partition("|")
+                if name.strip() and name.strip() not in [j["name"] for j in journals]:
+                    journals.append({"name": name.strip(), "issn": issn.strip()})
+            core.save_profile({"specialty": f.get("specialty", "").strip(),
+                               "keywords": split_terms(f.get("keywords", "")),
+                               "nsfc_keywords": split_terms(f.get("nsfc_keywords", "")),
+                               "journals": journals,
+                               "updated": time.strftime("%Y-%m-%d %H:%M")})
+            self.send_html(page("设置", "<h2>初始化设置已保存</h2><p>个性化期刊 "
+                                + str(len(journals)) + " 本已并入收录白名单，采集与申报文献包即时生效。</p>"
+                                "<p><a href='/'>← 返回首页采集</a> · <a href='/settings'>返回设置</a></p>", "/settings"))
         elif u.path == "/settings":
             path = os.path.join(core.ROOT, "config", "local.json")
             old = core.load_local()
