@@ -7,22 +7,33 @@ from .collectors import collect_direction, collect_top_journals, crossref_search
 from .tools import bibliometrics_html, knowledge_graph, bibtex, gbt7714
 from . import nsfc as nsfc_mod
 
-CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f4f7f5;color:#17352b;margin:0;line-height:1.7}
+CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
 .layout{display:flex;min-height:100vh}
-aside{width:210px;flex:0 0 210px;background:linear-gradient(180deg,#064e3b,#0f766e);color:#fff;padding:20px 14px;box-sizing:border-box}
-aside .brand{font-size:18px;font-weight:700;margin-bottom:18px}
-aside a{display:block;color:#ccfbf1;text-decoration:none;padding:9px 12px;border-radius:8px;margin:3px 0}
-aside a.on{background:rgba(255,255,255,.18);color:#fff;font-weight:700}
+aside{width:210px;flex:0 0 210px;background:linear-gradient(180deg,#2c3e50,#6b4c9a);color:#fff;padding:20px 14px;box-sizing:border-box;display:flex;flex-direction:column}
+aside .brand{font-size:20px;font-weight:700;letter-spacing:4px;margin-bottom:18px}
+aside a{display:block;color:#e9e2f5;text-decoration:none;padding:9px 12px;border-radius:8px;margin:3px 0}
+aside a.on{background:rgba(255,255,255,.2);color:#fff;font-weight:700}
+aside .verse{writing-mode:vertical-rl;margin-top:auto;align-self:center;color:rgba(255,255,255,.55);font-size:13px;letter-spacing:6px;padding-top:24px}
 main{flex:1;max-width:980px;margin:0 auto;padding:24px 22px;box-sizing:border-box;width:100%}
-.card{background:#fff;border:1px solid #d8e4de;border-radius:12px;padding:16px 20px;margin:14px 0}
-.tag{background:#ccfbf1;color:#115e59;border-radius:999px;padding:0 9px;font-size:12px;margin-right:6px}
-.mut{color:#5b6f68;font-size:14px}button{background:#0f766e;color:#fff;border:0;border-radius:8px;padding:9px 20px;font-size:15px;cursor:pointer}
-input,textarea,select{width:100%;padding:9px;border:1px solid #cbd5d1;border-radius:8px;font-size:15px;margin:6px 0;box-sizing:border-box}
-pre{white-space:pre-wrap;background:#f8faf9;border:1px solid #e2e8e5;border-radius:8px;padding:12px;font-size:13px}
-.tabs a{margin-right:14px}.tabs a.on{font-weight:700;color:#064e3b}
+h2{color:#3d2c4e}h2 .seal{display:inline-block;background:#b03a2e;color:#fff;border-radius:4px;
+padding:0 7px;margin-right:10px;font-size:16px;vertical-align:2px}
+.card{background:#fffdf7;border:1px solid #e3d9c6;border-radius:8px;padding:16px 20px;margin:14px 0}
+.tag{background:#efe6d8;color:#6b4c2a;border-radius:999px;padding:0 9px;font-size:12px;margin-right:6px}
+.tag.top{background:#b8860b;color:#fff;font-weight:700}
+.mut{color:#6f6250;font-size:14px}button{background:#4a3a6b;color:#fff;border:0;border-radius:8px;padding:9px 20px;font-size:15px;cursor:pointer}
+button:hover{background:linear-gradient(135deg,#b03a2e,#8e2f25)}
+button.secondary{background:#efe6d8;color:#4a3a6b}
+input,textarea,select{width:100%;padding:9px;border:1px solid #d8cbb2;border-radius:8px;font-size:15px;margin:6px 0;box-sizing:border-box;background:#fffdf7}
+pre{white-space:pre-wrap;background:#fbf7ec;border:1px solid #e3d9c6;border-radius:8px;padding:12px;font-size:13px}
+.tabs a{margin-right:14px;color:#4a3a6b}.tabs a.on{font-weight:700;color:#b03a2e}
+.toprow{display:flex;gap:10px;overflow-x:auto;padding:6px 0}
+.topcard{flex:0 0 190px;background:#fffdf7;border:1px solid #d9c9a3;border-top:3px solid #b8860b;border-radius:8px;padding:12px;text-decoration:none;color:#2b2118}
+.topcard.grey{opacity:.5;border-top-color:#cbb}
+sup.cite{color:#b03a2e;font-weight:700}
 #menuBtn{display:none}
 @media(max-width:720px){.layout{display:block}aside{width:100%}aside nav{display:none}aside.open nav{display:block}
-#menuBtn{display:block;background:rgba(255,255,255,.18);margin-bottom:10px}}"""
+aside .verse{display:none}
+#menuBtn{display:block;background:rgba(255,255,255,.2);margin-bottom:10px}}"""
 
 NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/tools", "📊 文献计量"),
        ("/nsfc", "🏛 国自然"), ("/settings", "⚙️ 设置")]
@@ -32,39 +43,45 @@ def page(title, body, cur="/"):
     return (f"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>{title} · 河图科研工作台</title><style>{CSS}</style></head><body>"
-            f"<div class='layout'><aside id='side'><div class='brand'>🌊 河图科研工作台</div>"
+            f"<div class='layout'><aside id='side'><div class='brand'>河图</div>"
             f"<button id='menuBtn' onclick=\"document.getElementById('side').classList.toggle('open')\">☰ 菜单</button>"
-            f"<nav>{nav}</nav></aside><main>{body}</main></div>"
+            f"<nav>{nav}</nav><div class='verse'>翩若惊鸿，婉若游龙</div></aside><main>{body}</main></div>"
             "<script>document.querySelectorAll('form').forEach(function(f){"
             "f.addEventListener('submit',function(){var b=f.querySelector('button');"
-            "if(b){b.disabled=true;b.textContent='处理中…';}});});</script></body></html>")
+            "if(b){b.disabled=true;b.textContent='惊鸿一瞥，正在检索……';}});});</script></body></html>")
 
 def paper_card(p, note=""):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
     link = f"<a href='https://doi.org/{html.escape(doi)}' target='_blank'>DOI 原文</a>" if doi else ""
-    return (f"<div class='card'><span class='tag'>{html.escape(p.get('journal') or '未知期刊')}</span>"
+    top_tag = "<span class='tag top'>TOP</span>" if core.is_top_journal(p.get('journal')) else ""
+    summary = p.get('summary') or note
+    return (f"<div class='card'>{top_tag}<span class='tag'>{html.escape(p.get('journal') or '未知期刊')}</span>"
             f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{html.escape(p['title'])}</b>"
             f"<div class='mut'>{html.escape(p.get('authors') or '')}</div>"
-            + (f"<div>💡 {html.escape(note)}</div>" if note else "")
-            + f"<div class='mut'>{(html.escape(p['abstract'][:280]) + '…') if p.get('abstract') else '（无摘要）'} {link}</div></div>")
+            + (f"<div style='font-size:16px'>💡 {html.escape(summary)}</div>" if summary else "")
+            + f"<div class='mut'>{(html.escape(p['abstract'][:200]) + '…') if p.get('abstract') else '（无摘要）'} {link}</div></div>")
 
 def project_card(p, with_outputs_form=True):
+    actions = ""
+    if with_outputs_form:
+        report = (f"<a href='{html.escape(p['report_url'])}' target='_blank' title='基金委大数据平台结题报告'>"
+                  f"<button class='secondary' type='button'>📄 结题报告</button></a> "
+                  if p.get('report_url') else "")
+        outputs_label = f"📚 成果论文 · {p['outputs']}" if p.get('outputs') is not None else "📚 成果论文"
+        actions = (f"<div style='margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center'>{report}"
+                   f"<form method='post' action='/nsfc-outputs' style='display:inline'>"
+                   f"<input type='hidden' name='grant' value='{html.escape(str(p.get('grant_no') or ''))}'>"
+                   f"<button>{outputs_label}</button></form>"
+                   f"<form method='post' action='/nsfc-delete' style='display:inline' "
+                   f"onsubmit=\"return confirm('删除该项目？')\">"
+                   f"<input type='hidden' name='grant' value='{html.escape(str(p.get('grant_no') or ''))}'>"
+                   f"<button class='secondary' style='color:#b91c1c'>删除</button></form></div>")
     return (f"<div class='card'><span class='tag'>{html.escape(str(p.get('grant_no') or ''))}</span>"
             f"<span class='tag'>{html.escape(str(p.get('type') or ''))}</span>"
             f"<b>{html.escape(p.get('title') or '')}</b>"
             f"<div class='mut'>{html.escape(p.get('pi') or '')} · {html.escape(p.get('org') or '')} · "
-            f"{p.get('year') or ''}–{p.get('end_year') or ''} · {p.get('amount') or ''}万"
-            + (f" · 成果 {p['outputs']} 项" if p.get('outputs') is not None else "")
-            + (f" <a href='{html.escape(p['report_url'])}' target='_blank'>结题报告（基金委平台）</a>" if p.get('report_url') else "")
-            + "</div>"
-            + (f"<form method='post' action='/nsfc-outputs' style='display:inline'>"
-               f"<input type='hidden' name='grant' value='{html.escape(str(p.get('grant_no') or ''))}'>"
-               f"<button>展开成果论文</button></form> "
-               f"<form method='post' action='/nsfc-delete' style='display:inline' "
-               f"onsubmit=\"return confirm('删除该项目？')\">"
-               f"<input type='hidden' name='grant' value='{html.escape(str(p.get('grant_no') or ''))}'>"
-               f"<button style='background:#b91c1c'>删除</button></form>" if with_outputs_form else "")
-            + "</div>")
+            f"{p.get('year') or ''}–{p.get('end_year') or ''} · {p.get('amount') or ''}万</div>"
+            + actions + "</div>")
 
 def cleanup_block(c):
     n = c.execute("SELECT COUNT(*) n FROM papers WHERE score=0 OR directions='nsfc'").fetchone()["n"]
@@ -72,6 +89,61 @@ def cleanup_block(c):
         return ""
     return (f"<form method='post' action='/cleanup' onsubmit=\"return confirm('删除 {n} 条低质量历史文献？')\">"
             f"<button style='background:#b45309'>清理低质量历史文献（{n} 条）</button></form>")
+
+def render_answer(text, rows):
+    """轻量 Markdown 渲染：标题/加粗/列表/引用上标，每行先转义防注入。"""
+    out, in_list = [], False
+    for raw in (text or "").splitlines():
+        line = html.escape(raw.strip())
+        line = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", line)
+        def cite(m):
+            n = int(m.group(1))
+            title = html.escape(rows[n-1]["title"]) if 1 <= n <= len(rows) else ""
+            return f"<sup class='cite' title='{title}'>[{n}]</sup>"
+        line = re.sub(r"\[(\d+)\]", cite, line)
+        if not line:
+            continue
+        if line.startswith("#"):
+            if in_list: out.append("</ul>"); in_list = False
+            out.append(f"<h4>{line.lstrip('# ')}</h4>")
+        elif re.match(r"^(-|\*)\s", line) or re.match(r"^\d+[.、]\s", line):
+            if not in_list: out.append("<ul>"); in_list = True
+            out.append(f"<li>{re.sub(r'^(-|\*|\d+[.、])\s*', '', line)}</li>")
+        else:
+            if in_list: out.append("</ul>"); in_list = False
+            out.append(f"<p>{line}</p>")
+    if in_list: out.append("</ul>")
+    return "".join(out)
+
+def ensure_summaries(c, rows, limit=20):
+    """为缺中文要点的文献批量生成并落库缓存；无模型时静默降级。"""
+    missing = [r for r in rows if not r.get("summary")][:limit]
+    if not missing:
+        return
+    notes = model.summarize(missing)
+    for i, r in enumerate(missing):
+        if notes.get(i):
+            r["summary"] = notes[i]
+            if r.get("doi"):
+                c.execute("UPDATE papers SET summary=? WHERE doi=?", (notes[i], r["doi"]))
+    c.commit()
+
+def top_row(c):
+    cards = []
+    seen = set()
+    for tier, name, issn in core.top_journals():
+        if name in seen or tier == "领域顶刊":
+            continue
+        seen.add(name)
+        row = c.execute("SELECT COUNT(*) n FROM papers WHERE lower(journal)=lower(?)", (name,)).fetchone()
+        latest = c.execute("SELECT title,date FROM papers WHERE lower(journal)=lower(?) ORDER BY date DESC LIMIT 1",
+                           (name,)).fetchone()
+        grey = " grey" if not row["n"] else ""
+        sub = (f"{row['n']} 篇 · 最新 {html.escape(latest['date'] or '')}<br>{html.escape((latest['title'] or '')[:60])}"
+               if row["n"] and latest else "待采集")
+        cards.append(f"<a class='topcard{grey}' href='/top?j={urllib.parse.quote(name)}'>"
+                     f"<b>{html.escape(name)}</b><div class='mut'>{sub}</div></a>")
+    return "<h3>顶刊雷达</h3><div class='toprow'>" + "".join(cards) + "</div>"
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -92,27 +164,43 @@ class H(BaseHTTPRequestHandler):
             dirs = core.load_directions()
             total = c.execute("SELECT COUNT(*) n FROM papers").fetchone()["n"]
             rows = c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC LIMIT 30").fetchall()
-            body = (f"<h2>文献雷达日报 · {time.strftime('%Y-%m-%d')}</h2><p class='mut'>本地库共 {total} 篇。"
+            body = (f"<h2><span class='seal'>雷</span>文献雷达日报 · {time.strftime('%Y-%m-%d')}</h2><p class='mut'>本地库共 {total} 篇。"
                     f"方向：{'、'.join(d['name'] for d in dirs)}（各方向时间窗见配置，冷门方向放长）</p>"
                     f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
                     + cleanup_block(c))
-            body += "".join(paper_card(dict(r)) for r in rows) or "<p>库中暂无文献，点上方按钮采集。</p>"
+            body += top_row(c)
+            dicts = [dict(r) for r in rows]
+            ensure_summaries(c, dicts)
+            body += "".join(paper_card(r) for r in dicts) or "<p>库中暂无文献，点上方按钮采集。</p>"
             self.send_html(page("文献雷达", body, "/"))
+        elif u.path == "/top":
+            j = q.get("j", [""])[0]
+            rows = [dict(r) for r in c.execute(
+                "SELECT * FROM papers WHERE lower(journal)=lower(?) ORDER BY date DESC LIMIT 50", (j,))]
+            ensure_summaries(c, rows)
+            body = (f"<h2><span class='seal'>雷</span>{html.escape(j)} · 顶刊文献</h2>"
+                    f"<p class='mut'>本库收录 {len(rows)} 篇，按日期排序。</p>"
+                    + ("".join(paper_card(r) for r in rows) or "<p>暂无收录，采集后自动更新。</p>")
+                    + "<p><a href='/'>← 返回雷达</a></p>")
+            self.send_html(page(j, body, "/"))
         elif u.path == "/qa":
             self.send_html(page("知识库问答",
-                "<h2>知识库问答</h2><p class='mut'>中文问题自动转英文关键词检索本地库，本地不足时在线补查（标注来源）；"
+                "<h2><span class='seal'>问</span>知识库问答</h2><p class='mut'>中文问题自动转英文关键词检索本地库，本地不足时在线补查（标注来源）；"
                 "有模型时组织带引用回答。</p>"
                 "<form method='post' action='/qa'><input name='q' placeholder='例如：拆坝后鱼类上溯受什么因素影响？'>"
                 "<button>提问</button></form>", "/qa"))
         elif u.path == "/tools":
             direction = q.get("direction", [""])[0]; year = q.get("year", [""])[0]
             journal = q.get("journal", [""])[0]; fmt = q.get("export", [""])[0]
+            only_top = q.get("top", [""])[0] == "1"
             rows = [dict(r) for r in c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC")]
             dirs = core.load_directions()
+            dir_name = next((d["name"] for d in dirs if d["id"] == direction), "")
             filtered = [r for r in rows
                         if (not direction or direction in (r["directions"] or ""))
                         and (not year or str(r["year"]) == year)
-                        and (not journal or journal in (r["journal"] or ""))]
+                        and (not journal or journal.lower() in html.unescape(r["journal"] or "").lower())
+                        and (not only_top or core.is_top_journal(r["journal"]))]
             if fmt in ("csv", "bibtex", "gbt"):
                 if fmt == "csv":
                     buf = io.StringIO(); w = csv.writer(buf)
@@ -128,31 +216,65 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Content-Disposition", f"attachment; filename=hetu-export.{fmt if fmt=='csv' else 'txt'}")
                 self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
                 return
-            cur_year = int(time.strftime("%Y"))
-            years = sorted({r["year"] for r in rows if r["year"] and r["year"] <= cur_year}, reverse=True)
             import collections as _c
-            jcount = _c.Counter(html.unescape(r["journal"]) for r in rows if r["journal"])
-            journals = [j for j, _ in jcount.most_common(30)]
-            def opts(vals, cur, label):
-                return f"<option value=''>{label}</option>" + "".join(
-                    f"<option value='{html.escape(str(v))}' {'selected' if str(v)==cur else ''}>{html.escape(str(v))}</option>" for v in vals)
-            svg, _ = knowledge_graph(filtered)
-            body = ("<h2>📊 文献计量分析</h2>"
-                    "<form method='get' action='/tools'>"
-                    f"<select name='direction'><option value=''>全部方向</option>"
-                    + "".join(f"<option value='{d['id']}' {'selected' if d['id']==direction else ''}>{html.escape(d['name'])}</option>" for d in dirs)
-                    + "</select>"
-                    f"<select name='year'>{opts(years, year, '全部年份')}</select>"
-                    f"<select name='journal'>{opts(journals, journal, '全部期刊')}</select>"
-                    "<button>筛选</button></form>"
-                    f"<p class='mut'>当前筛选 {len(filtered)} 篇。导出："
-                    f"<a href='/tools?direction={direction}&year={year}&journal={journal}&export=csv'>CSV</a> · "
-                    f"<a href='/tools?direction={direction}&year={year}&journal={journal}&export=bibtex'>BibTeX</a> · "
-                    f"<a href='/tools?direction={direction}&year={year}&journal={journal}&export=gbt'>GB/T 7714</a></p>"
-                    + bibliometrics_html(filtered)
-                    + "<h2>🕸 知识图谱（流域 → 压力 → 响应 → 方法）</h2>" + svg
-                    + "<p class='mut'>连线为同一篇文献内的概念共现，线宽=共现篇数；节点大小=出现频次。</p>"
-                    + "<h3>文献列表</h3>" + "".join(paper_card(r) for r in filtered[:30]))
+            def bars(items, title, link_fn=None):
+                if not items:
+                    return f"<h3>{title}</h3><p class='mut'>暂无数据</p>"
+                mx = max((v for _, v in items), default=0) or 1
+                out = [f"<h3>{title}</h3><p class='mut'>点击条目可下钻</p>"]
+                for k, v in items:
+                    bar = (f"<span style='display:inline-block;background:#6b4c9a;height:16px;border-radius:3px;"
+                           f"width:{max(4, v/mx*320):.0f}px;vertical-align:middle'></span> <b>{v}</b>")
+                    label = html.escape(str(k))
+                    if link_fn:
+                        label = f"<a href='{link_fn(k)}'>{label}</a>"
+                    out.append(f"<div style='margin:3px 0'><span style='display:inline-block;width:240px;text-align:right'>{label}</span> {bar}</div>")
+                return "".join(out)
+            if not direction and not journal:
+                # 全库总览：无筛选控件
+                dir_counts = [(d["name"], sum(1 for r in rows if d["id"] in (r["directions"] or ""))) for d in dirs]
+                name_to_id = {d["name"]: d["id"] for d in dirs}
+                cur_year = int(time.strftime("%Y"))
+                year_counts = sorted(_c.Counter(r["year"] for r in rows if r["year"] and r["year"] <= cur_year).items())
+                jcount = _c.Counter(html.unescape(r["journal"]) for r in rows if r["journal"])
+                top_counts = [(j, n) for j, n in jcount.most_common() if core.is_top_journal(j)]
+                svg, _ = knowledge_graph(rows)
+                body = ("<h2><span class='seal'>衡</span>文献计量 · 全库总览</h2>"
+                        f"<p>本地库共 <b>{len(rows)}</b> 篇。</p>"
+                        + bars(dir_counts, "收了什么 · 方向分布",
+                               lambda k: f"/tools?direction={name_to_id.get(k,'')}")
+                        + bars(year_counts, "收了什么 · 年代分布")
+                        + bars(top_counts, "谁在发 · 顶刊分布",
+                               lambda k: f"/tools?journal={urllib.parse.quote(str(k))}")
+                        + bars(jcount.most_common(12), "谁在发 · 全部期刊 Top 12",
+                               lambda k: f"/tools?journal={urllib.parse.quote(str(k))}")
+                        + "<h3>在谈什么 · 知识图谱</h3>" + svg
+                        + "<p class='mut'>连线为同一篇文献内的概念共现，线宽=共现篇数。</p>")
+            else:
+                scope = dir_name or journal
+                cur_year = int(time.strftime("%Y"))
+                years = sorted({r["year"] for r in filtered if r["year"] and r["year"] <= cur_year}, reverse=True)
+                jcount = _c.Counter(html.unescape(r["journal"]) for r in filtered if r["journal"])
+                journals = [j for j, _ in jcount.most_common(30)]
+                def opts(vals, cur, label):
+                    return f"<option value=''>{label}</option>" + "".join(
+                        f"<option value='{html.escape(str(v))}' {'selected' if str(v)==cur else ''}>{html.escape(str(v))}</option>" for v in vals)
+                svg, _ = knowledge_graph(filtered)
+                body = (f"<h2><span class='seal'>衡</span>{html.escape(scope)} · 计量分析</h2>"
+                        "<p><a href='/tools'>← 返回全库总览</a></p>"
+                        f"<p class='mut'>当前范围：{html.escape(scope)}，共 {len(filtered)} 篇。</p>"
+                        "<form method='get' action='/tools'>"
+                        f"<input type='hidden' name='direction' value='{html.escape(direction)}'>"
+                        f"<select name='year'>{opts(years, year, '全部年份')}</select>"
+                        f"<select name='journal'>{opts(journals, journal, '全部期刊')}</select>"
+                        f"<label><input type='checkbox' name='top' value='1' {'checked' if only_top else ''} style='width:auto'> 只看顶刊</label>"
+                        "<button>筛选</button></form>"
+                        f"<p class='mut'>导出：<a href='/tools?direction={direction}&journal={urllib.parse.quote(journal)}&export=csv'>CSV</a> · "
+                        f"<a href='/tools?direction={direction}&journal={urllib.parse.quote(journal)}&export=bibtex'>BibTeX</a> · "
+                        f"<a href='/tools?direction={direction}&journal={urllib.parse.quote(journal)}&export=gbt'>GB/T 7714</a></p>"
+                        + bibliometrics_html(filtered)
+                        + "<h3>知识图谱</h3>" + svg
+                        + "<h3>文献列表</h3>" + "".join(paper_card(r) for r in filtered[:30]))
             self.send_html(page("文献计量", body, "/tools"))
         elif u.path in ("/nsfc", "/nsfc-history"):
             tab = q.get("tab", ["projects"])[0]
@@ -161,7 +283,7 @@ class H(BaseHTTPRequestHandler):
                     f"<a href='/nsfc?tab=package' class='{'on' if tab=='package' else ''}'>申报文献包</a>"
                     f"<a href='/nsfc?tab=stats' class='{'on' if tab=='stats' else ''}'>学科代码统计</a></p>")
             if tab == "package":
-                body = ("<h2>🏛 国自然 · 申报文献包</h2>" + tabs
+                body = ("<h2><span class='seal'>策</span>国自然 · 申报文献包</h2>" + tabs
                         + "<p class='mut'>输入方向关键词（英文效果最佳），生成近 5 年文献清单、热点素材与引用导出，写立项依据用。</p>"
                           "<form method='post' action='/nsfc-package'><input name='q' placeholder='例如：dam removal fish habitat restoration'>"
                           "<button>生成文献包</button></form>")
@@ -171,7 +293,7 @@ class H(BaseHTTPRequestHandler):
                 codes = "、".join(f"{r['code']} {r['name'] or '（未映射）'} {r['n']}项" for r in st["by_code"]) or "暂无"
                 links = "".join(f"<div class='card'><a href='{url}' target='_blank'><b>{name}</b></a>"
                                 f"<div class='mut'>{desc}</div></div>" for name, url, desc in nsfc_mod.GUIDE_LINKS)
-                body = ("<h2>🏛 国自然 · 学科代码统计</h2>" + tabs + links
+                body = ("<h2><span class='seal'>策</span>国自然 · 学科代码统计</h2>" + tabs + links
                         + f"<div class='card'><b>本地项目库：{st['total']} 项</b><div>按批准年度：{years}</div>"
                           f"<div>按学科代码（新版二级口径，旧代码已映射）：{codes}</div>"
                           "<div class='mut'>注：在线查询的项目不含申请代码，代码统计只覆盖手工导入且填了代码的项目。</div></div>"
@@ -179,7 +301,7 @@ class H(BaseHTTPRequestHandler):
                           "<form method='post' action='/nsfc-import'><textarea name='data' rows='6'></textarea><button>导入</button></form>")
             else:
                 projects = nsfc_mod.list_projects(q.get("q", [""])[0])
-                body = ("<h2>🏛 国自然 · 项目与成果</h2>" + tabs
+                body = ("<h2><span class='seal'>策</span>国自然 · 项目与成果</h2>" + tabs
                         + "<p class='mut'>输入关键词查项目，或输入 8 位批准号精确查；展开项目即列出其产出的成果论文。"
                           "数据经 OpenAlex awards（溯源基金委大数据平台 nsfc_kd），需在设置页填免费 OpenAlex key"
                           "（在 openalex.org 用邮箱注册或 ORCID 登录获取）。</p>"
@@ -192,7 +314,7 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/settings":
             cfg = core.load_local()
             self.send_html(page("设置",
-                "<h2>设置</h2><p class='mut'>key 只存本机 config/local.json，不上传。默认 Agnes 免费模型"
+                "<h2><span class='seal'>图</span>设置</h2><p class='mut'>key 只存本机 config/local.json，不上传。默认 Agnes 免费模型"
                 "（agnes-ai.cn 注册获取 key），只填 key、其余保持默认即可；也可填任意 OpenAI 兼容接口。"
                 "不填 key 工作台照常运行，只是没有智能摘要与问答组织。key 输入框为密码框，留空保存不清除已有 key。</p>"
                 "<form method='post' action='/settings'>"
@@ -241,6 +363,16 @@ class H(BaseHTTPRequestHandler):
             c.commit()
             self.send_html(page("清理完成", f"<h2>已删除 {cur.rowcount} 条低质量历史文献</h2>"
                                 "<p><a href='/'>← 返回雷达</a></p>", "/"))
+        elif u.path == "/top":
+            j = q.get("j", [""])[0]
+            rows = [dict(r) for r in c.execute(
+                "SELECT * FROM papers WHERE lower(journal)=lower(?) ORDER BY date DESC LIMIT 50", (j,))]
+            ensure_summaries(c, rows)
+            body = (f"<h2><span class='seal'>雷</span>{html.escape(j)} · 顶刊文献</h2>"
+                    f"<p class='mut'>本库收录 {len(rows)} 篇，按日期排序。</p>"
+                    + ("".join(paper_card(r) for r in rows) or "<p>暂无收录，采集后自动更新。</p>")
+                    + "<p><a href='/'>← 返回雷达</a></p>")
+            self.send_html(page(j, body, "/"))
         elif u.path == "/qa":
             q = f.get("q", "").strip()
             # 中文问句转英文关键词：方向配置中英对照 + 模型提取
@@ -286,9 +418,13 @@ class H(BaseHTTPRequestHandler):
             listing = "\n".join(f"[{i+1}] {r['title']}（{r.get('journal')}, {r.get('year')}）{(r.get('abstract') or '')[:600]}"
                                 for i, r in enumerate(rows))
             ans, status = model.chat_status(f"问题：{q}\n\n文献：\n{listing}\n\n依据文献回答，每条论断后标 [序号]。")
-            body += (f"<div class='card'>{html.escape(ans)}</div>" if ans
-                     else f"<p class='mut'>{html.escape(status)}，以下为检索到的相关文献：</p>")
-            body += "".join(paper_card(r) for r in rows)
+            if ans:
+                body += (f"<h3>回答</h3><p class='mut'>依据 {len(rows)} 篇文献。</p>"
+                         f"<div class='card'>{render_answer(ans, rows)}</div>")
+            else:
+                body += f"<h3>回答</h3><p class='mut'>{html.escape(status)}，以下为检索到的相关文献片段。</p>"
+            body += "<h3>依据文献</h3>" + "".join(
+                f"<div><span class='tag'>{i+1}</span></div>" + paper_card(r) for i, r in enumerate(rows))
             self.send_html(page("问答", body, "/qa"))
         elif u.path == "/nsfc-search":
             q = f.get("q", "").strip()

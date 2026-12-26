@@ -1,7 +1,7 @@
 """采集器：Crossref（主力，免费无 key）+ OpenAlex（可选 key）+ 顶刊 ISSN 监控。
 只收集公开元数据与摘要，遵守限速。"""
 import json, re, threading, time, urllib.error, urllib.parse, urllib.request
-from ..core import load_local
+from ..core import load_local, is_top_journal, top_journals
 
 UA = {"User-Agent": "HetuWorkbench/0.4 (local research tool)"}
 # Crossref 礼貌池并发上限 3、3 次/秒：全局信号量 + 节流，避免 429 丢方向
@@ -108,10 +108,13 @@ def collect_direction(direction, since, rows=25):
             continue
         text = (p["title"] + " " + p["abstract"]).lower()
         hits = [k for k in kws if k in text]
-        if not hits:
-            continue  # 关键词零命中不进日报，避免模糊检索噪声
-        p["score"] = sum(2 if k in p["title"].lower() else 1 for k in hits)
-        p["hit_reason"] = "、".join(hits)
+        top = is_top_journal(p.get("journal"))
+        if not top and len(hits) < 2:
+            continue  # 分层收录：普通期刊须命中≥2个方向关键词
+        if top and not hits:
+            continue
+        p["score"] = sum(2 if k in p["title"].lower() else 1 for k in hits) + (10 if top else 0)
+        p["hit_reason"] = "、".join(hits) + (f"；顶刊：{p['journal']}" if top else "")
         p["directions"] = [direction["id"]]
         kept.append(p)
     return sorted(kept, key=lambda x: -x["score"]), errors
@@ -119,7 +122,8 @@ def collect_direction(direction, since, rows=25):
 def collect_top_journals(keywords, since, rows=40):
     """顶刊热点：Nature/Science 等按 ISSN 拉新文，关键词筛相关。"""
     out, errors = [], []
-    for journal, issn in TOP_JOURNALS.items():
+    monitored = [(name, issn) for _, name, issn in top_journals() if issn][:12] or list(TOP_JOURNALS.items())
+    for journal, issn in monitored:
         try:
             for p in crossref_search(" ".join(keywords[:6]), rows=rows, since=since, issn=issn):
                 text = (p["title"] + " " + p["abstract"]).lower()

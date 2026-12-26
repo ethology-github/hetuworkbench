@@ -21,6 +21,10 @@ def db():
     CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(title, abstract, journal, tokenize='trigram');
     CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT, note TEXT);
     """)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(papers)")]
+    if "summary" not in cols:
+        c.execute("ALTER TABLE papers ADD COLUMN summary TEXT DEFAULT ''")
+        c.commit()
     return c
 
 def upsert(c, p):
@@ -95,3 +99,16 @@ def search_keywords(c, terms, limit=8):
         scored.append((len(hits), r["score"] or 0, r))
     scored.sort(key=lambda x: (-x[0], -x[1]))
     return [r for _, _, r in scored[:limit]], counts
+
+
+def top_journals():
+    p = os.path.join(ROOT, "config", "journals_top.json")
+    if not os.path.exists(p):
+        return []
+    data = json.load(open(p, encoding="utf-8"))
+    return [(t["tier"], j["name"], j.get("issn", ""))
+            for t in data.get("tiers", []) for j in t.get("journals", [])]
+
+def is_top_journal(journal):
+    j = (journal or "").strip().lower()
+    return any(j == name.lower() for _, name, _ in top_journals())
