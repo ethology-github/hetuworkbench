@@ -394,46 +394,13 @@ class H(BaseHTTPRequestHandler):
             audio_dir = os.path.join(core.ROOT, "data", "audio")
             files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
                 if os.path.isdir(audio_dir) else []
-            feed_path = os.path.join(core.ROOT, "config", "audio_feed.json")
-            episodes = []
-            if os.path.exists(feed_path):
-                try:
-                    episodes = json.load(open(feed_path, encoding="utf-8")).get("episodes", [])
-                except Exception:
-                    episodes = []
-            def ep_card(e):
-                try:
-                    exp = datetime.date.fromisoformat(str(e.get("expires", "")).replace("/", "-"))
-                    expired = exp < datetime.date.today()
-                except Exception:
-                    expired = True
-                if expired:
-                    player = ("<div style='opacity:.45;filter:grayscale(1);pointer-events:none'>"
-                              "<audio controls style='width:100%;margin-top:8px'></audio></div>"
-                              "<p class='mut'>本期音频链接已过期（保留2天）" + ("，以下为简报文字版。" if e.get("summary") else "。") + "</p>")
-                else:
-                    player = (f"<a class='btnlink' href='{html.escape(e.get('url',''))}' target='_blank' rel='noopener'>"
-                              f"▶ 在新窗口打开收听</a>"
-                              f"<p class='mut'>云端在线播放，不用下载；链接保留2天，至 {html.escape(e.get('expires',''))}。</p>")
-                cap = e.get("image_caption", "")
-                img = (f"<img src='{html.escape(e['image'])}' alt='{html.escape(cap or '简报配图')}' "
-                       f"style='max-width:100%;border-radius:10px;margin:8px 0'>"
-                       + (f"<div class='mut'>{html.escape(cap)}</div>" if cap else "")
-                       if e.get("image") else "")
-                summary = ("<h3>简报文字版</h3>" + img + "".join(
-                               f"<p>{html.escape(par)}</p>" for par in str(e["summary"]).splitlines() if par.strip())
-                           if e.get("summary") else "")
-                return (f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
-                        f"<span class='mut'>{html.escape(e.get('date',''))}</span><br>{player}{summary}</div>")
-            items = "".join(ep_card(e) for e in episodes)
-            items += "".join(
+            items = "".join(
                 f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
-                for f in files if f != "latest.mp3")
+                for f in files)
             body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
-                    "<p class='mut'>每周一文献雷达后生成约 5 分钟中文音频简报，筛选当周新论文到中心主线，附深读候选排序。"
-                    "最新一期存云端，点击直接在线播放不用下载；每周更新覆盖旧期，只保留最新。</p>"
-                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成并发布到云端。</div>"))
+                    "<p class='mut'>本地播放：把简报 mp3 放进工作台 data/audio/ 目录，刷新本页即可播放。</p>"
+                    + (items or "<div class='card'>暂无音频文件。把 mp3 放进 data/audio/ 后刷新本页。</div>"))
             self.send_html(page("音频简报", body, "/audio"))
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
@@ -451,7 +418,7 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page("设置",
                 "<h2><span class='seal'>图</span>设置</h2><p class='mut'>key 只存本机 config/local.json，不上传。默认 Agnes 免费模型"
                 "（agnes-ai.cn 注册获取 key），只填 key、其余保持默认即可；也可填任意 OpenAI 兼容接口。"
-                "不填 key 工作台照常运行，只是没有智能摘要与问答组织。key 输入框为密码框，留空保存不清除已有 key。</p>"
+                "不填 key 工作台照常运行，只是没有智能摘要与问答组织。key 输入框为密码框，留空保存不清除已有 key。""填了 key 后，问答与中文要点会把问题文本、文献题目与摘要发送给 api.agnes-ai.cn（或你改的接口地址）；不填 key 不发送任何内容。</p>"
                 "<form method='post' action='/settings'>"
                 "<label>模型 API Key</label><input type='password' name='model_key' placeholder='已保存则留空'>"
                 f"<label>接口地址</label><input name='model_base' value='{html.escape(cfg.get('model_base') or model.DEFAULT_BASE)}'>"
@@ -463,6 +430,13 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page("未找到", "<h2>页面不存在</h2>"), 404)
 
     def do_POST(self):
+        _port = self.server.server_address[1]
+        _host = (self.headers.get("Host") or "").strip().lower()
+        _origin = (self.headers.get("Origin") or "").strip().lower()
+        if _host not in (f"127.0.0.1:{_port}", f"localhost:{_port}"):
+            self.send_error(403); return
+        if _origin and _origin not in (f"http://127.0.0.1:{_port}", f"http://localhost:{_port}"):
+            self.send_error(403); return
         _u = urllib.parse.urlparse(self.path)
         if _u.path in ("/fav", "/feedback"):
             f = self.form(); c = core.db()

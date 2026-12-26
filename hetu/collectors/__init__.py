@@ -1,7 +1,7 @@
 """采集器：Crossref（主力，免费无 key）+ OpenAlex（可选 key）+ 顶刊 ISSN 监控。
 只收集公开元数据与摘要，遵守限速。"""
 import html, json, re, threading, time, urllib.error, urllib.parse, urllib.request
-from ..core import load_local, is_top_journal, is_core_journal, top_journals
+from ..core import load_local, is_top_journal, is_core_journal, top_journals, http_open
 
 UA = {"User-Agent": "HetuWorkbench/1.1 (local research tool)"}
 # Crossref 礼貌池并发上限 3、3 次/秒：全局信号量 + 节流，避免 429 丢方向
@@ -25,7 +25,7 @@ def _get(url):
             with _SEM:
                 _throttle()
                 req = urllib.request.Request(url, headers=UA)
-                with urllib.request.urlopen(req, timeout=30) as r:
+                with http_open(req, timeout=20) as r:
                     return json.load(r)
         except urllib.error.HTTPError as e:
             last = e

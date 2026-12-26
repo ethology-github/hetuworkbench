@@ -1,6 +1,10 @@
 """河图科研工作台核心：本地 SQLite 文献库 + 全文检索。仅标准库。"""
-import functools, html, json, os, re, sqlite3, time
+import functools, html, json, os, re, sqlite3, time, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# 外呼一律直连：显式禁用代理，不读系统/环境代理设置
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def http_open(req, timeout=30):
+    return _OPENER.open(req, timeout=timeout)
 DB = os.path.join(ROOT, "data", "hetu.db")
 
 _INITED = False

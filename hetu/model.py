@@ -1,7 +1,7 @@
 """模型层（可选）：Agnes 免费模型默认，可换任意 OpenAI 兼容接口。
 无 key / 调用失败时返回 (None, 状态说明)，调用方走脚本降级并如实提示。"""
 import json, re, urllib.error, urllib.request
-from .core import load_local
+from .core import load_local, http_open
 
 DEFAULT_BASE = "https://api.agnes-ai.cn/v1"   # 官方地址；apihub.* 已失效
 DEFAULT_MODEL = "agnes-3.0-flash"
@@ -22,7 +22,7 @@ def chat_status(prompt, system="你是流域生态科研助手。只依据给定
             "chat_template_kwargs": {"enable_thinking": False}}).encode()
         req = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=body,
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=90) as r:
+        with http_open(req, timeout=60) as r:
             return json.load(r)["choices"][0]["message"]["content"], "ok"
     except urllib.error.HTTPError as e:
         return None, {401: "模型鉴权失败（key 无效或接口地址不对）",

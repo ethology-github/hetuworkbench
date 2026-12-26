@@ -3,3 +3,7 @@ data/*.db
 data/cache/
 __pycache__/
 *.pyc
+data/audio/*
+!data/audio/.gitkeep
+data/snapshots/*
+!data/snapshots/.gitkeep

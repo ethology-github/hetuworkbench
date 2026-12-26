@@ -5,7 +5,7 @@
 提供官方平台引导检索链接，项目资料由用户在官方平台查询后导入本地库
 （粘贴表格/CSV），再做跨年统计与成果反查。"""
 import csv, io, json, os, re, urllib.error, urllib.parse, urllib.request
-from .core import ROOT, db
+from .core import ROOT, db, http_open
 
 def _init(c):
     c.executescript("""
@@ -96,7 +96,7 @@ def reverse_lookup(grant_no):
     for name, url in queries:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/1.1"})
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with http_open(req, timeout=20) as r:
                 data = json.load(r)
             if name == "europepmc":
                 for it in data.get("resultList", {}).get("result", []):
@@ -123,7 +123,7 @@ def reverse_lookup(grant_no):
             params["api_key"] = key
         url = "https://api.openalex.org/works?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/1.1"})
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with http_open(req, timeout=20) as r:
             data = json.load(r)
         for w in data.get("results", []):
             src = ((w.get("primary_location") or {}).get("source") or {}).get("display_name", "")
@@ -172,7 +172,7 @@ def search_openalex(keyword, rows=25):
     for attempt in range(2):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "HetuWorkbench/1.1"})
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with http_open(req, timeout=20) as r:
                 data = json.load(r)
             break
         except (TimeoutError, urllib.error.URLError):
