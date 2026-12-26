@@ -7,7 +7,8 @@ STOP = set("the a an of and in on for to with by from as at is are was were be b
 
 def bibliometrics(papers):
     years = collections.Counter(p["year"] for p in papers if p.get("year"))
-    journals = collections.Counter(p["journal"] for p in papers if p.get("journal"))
+    _PREPRINT = ("research square", "zenodo", "arxiv", "biorxiv", "medrxiv", "ssrn", "preprints.org", "chemrxiv", "eartharxiv")
+    journals = collections.Counter(p["journal"] for p in papers if p.get("journal") and not any(x in p["journal"].lower() for x in _PREPRINT))
     words = collections.Counter()
     authors = collections.Counter()
     for p in papers:

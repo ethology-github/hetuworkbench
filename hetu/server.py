@@ -116,9 +116,9 @@ def paper_card(p, note=""):
     if pid:
         fav = "★ 已收藏" if p.get('fav') else "☆ 收藏"
         acts = (f"<div style='margin-top:8px;display:flex;gap:8px;flex-wrap:wrap'>"
-                f"<form method='post' action='/fav' style='display:inline'><input type='hidden' name='id' value='{pid}'><button class='secondary'>{fav}</button></form>"
-                f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='1'><button class='secondary'>{'👍 已感兴趣' if p.get('feedback')==1 else '👍 感兴趣'}</button></form>"
-                f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='-1'><button class='secondary'>{'👎 已标记' if p.get('feedback')==-1 else '👎 不相关'}</button></form>"
+                f"<form method='post' action='/fav' style='display:inline'><input type='hidden' name='id' value='{pid}'><button class='secondary keep'>{fav}</button></form>"
+                f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='1'><button class='secondary keep'>{'👍 已感兴趣' if p.get('feedback')==1 else '👍 感兴趣'}</button></form>"
+                f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='-1'><button class='secondary keep'>{'👎 已标记' if p.get('feedback')==-1 else '👎 不相关'}</button></form>"
                 f"{arxiv}</div>")
     elif arxiv:
         acts = f"<div style='margin-top:8px'>{arxiv}</div>"
@@ -302,7 +302,8 @@ class H(BaseHTTPRequestHandler):
                 name_to_id = {d["name"]: d["id"] for d in dirs}
                 cur_year = int(time.strftime("%Y"))
                 year_counts = sorted(_c.Counter(r["year"] for r in rows if r["year"] and r["year"] <= cur_year).items())
-                jcount = _c.Counter(html.unescape(r["journal"]) for r in rows if r["journal"])
+                _pp = ("research square","zenodo","arxiv","biorxiv","medrxiv","ssrn","preprints.org","chemrxiv","eartharxiv")
+                jcount = _c.Counter(html.unescape(r["journal"]) for r in rows if r["journal"] and not any(x in r["journal"].lower() for x in _pp))
                 top_counts = [(j, n) for j, n in jcount.most_common() if core.is_top_journal(j)]
                 from .tools import bibliometrics as _bm
                 kw_counts = _bm(rows)["keywords"][:12]
@@ -411,8 +412,8 @@ class H(BaseHTTPRequestHandler):
                               "<audio controls style='width:100%;margin-top:8px'></audio></div>"
                               "<p class='mut'>本期音频链接已过期（保留2天）" + ("，以下为简报文字版。" if e.get("summary") else "。") + "</p>")
                 else:
-                    player = (f"<audio controls preload='none' style='width:100%;margin-top:8px' "
-                              f"src='/audio-proxy?u={urllib.parse.quote(e.get('url',''), safe='')}'></audio>"
+                    player = (f"<a class='btnlink' href='{html.escape(e.get('url',''))}' target='_blank' rel='noopener'>"
+                              f"▶ 在新窗口打开收听</a>"
                               f"<p class='mut'>云端在线播放，不用下载；链接保留2天，至 {html.escape(e.get('expires',''))}。</p>")
                 cap = e.get("image_caption", "")
                 img = (f"<img src='{html.escape(e['image'])}' alt='{html.escape(cap or '简报配图')}' "
@@ -434,28 +435,6 @@ class H(BaseHTTPRequestHandler):
                     "最新一期存云端，点击直接在线播放不用下载；每周更新覆盖旧期，只保留最新。</p>"
                     + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成并发布到云端。</div>"))
             self.send_html(page("音频简报", body, "/audio"))
-        elif u.path == "/audio-proxy":
-            import urllib.request as _ur
-            target = q.get("u", [""])[0]
-            allowed = set()
-            fp = os.path.join(core.ROOT, "config", "audio_feed.json")
-            if os.path.exists(fp):
-                try:
-                    allowed = {e.get("url", "") for e in json.load(open(fp, encoding="utf-8")).get("episodes", [])}
-                except Exception:
-                    allowed = set()
-            if target not in allowed:
-                self.send_html(page("未找到", "<h2>音频不存在</h2>"), 404); return
-            try:
-                req = _ur.Request(target, headers={"User-Agent": "HetuWorkbench/1.1"})
-                with _ur.urlopen(req, timeout=30) as r:
-                    data = r.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/mpeg")
-                self.send_header("Content-Length", str(len(data))); self.end_headers()
-                self.wfile.write(data)
-            except Exception as e:
-                self.send_html(page("音频加载失败", f"<h2>音频加载失败</h2><p>{html.escape(str(e))}</p>"), 502)
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
             path = os.path.join(core.ROOT, "data", "audio", name)
@@ -502,7 +481,8 @@ class H(BaseHTTPRequestHandler):
                 new_v = 0 if cur and (cur["feedback"] or 0) == v and v != 0 else v  # 再点 toggle 回 0
                 c.execute("UPDATE papers SET feedback=? WHERE id=?", (new_v, pid))
             c.commit()
-            self.send_response(303); self.send_header("Location", self.headers.get("Referer", "/")); self.end_headers()
+            self.send_response(303); ref = self.headers.get("Referer", "/")
+            self.send_header("Location", ref if ref.startswith("http://127.0.0.1") else "/"); self.end_headers()
             return
         u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
         if u.path == "/collect":
@@ -559,6 +539,7 @@ class H(BaseHTTPRequestHandler):
             rows, counts = core.search_keywords(c, terms, 8) if terms else ([], {})
             rows = [dict(r) for r in rows]
             online_note = ""
+            n_online = 0
             vocab = {k.lower() for d in core.load_directions() for k in d.get("keywords", [])}
             meaningful = any(t.lower() in vocab or any(w in t.lower() for w in vocab)
                              or counts.get(t, 0) > 0 for t in terms)
@@ -570,7 +551,6 @@ class H(BaseHTTPRequestHandler):
             if len(rows) < 3 and terms:  # 本地不足，在线补查
                 try:
                     online = openalex_search(" ".join(terms[:4]), rows=8)
-                    n_online = 0
                     for p in online:
                         p["directions"] = []
                         if p["title"] and all(p["title"] != r["title"] for r in rows):
@@ -591,7 +571,7 @@ class H(BaseHTTPRequestHandler):
                                 for i, r in enumerate(rows))
             ans, status = model.chat_status(f"问题：{q}\n\n文献：\n{listing}\n\n依据文献回答，每条论断后标 [序号]。")
             if ans:
-                n_local = len(rows) - (n_online if 'n_online' in dir() else 0)
+                n_local = len(rows) - n_online
                 body += (f"<h3>回答</h3><p class='mut'>依据 {len(rows)} 篇文献（本地 {n_local} 篇 + 在线补充 {len(rows)-n_local} 篇）。</p>"
                          f"<div class='card'>{render_answer(ans, rows)}</div>")
             else:

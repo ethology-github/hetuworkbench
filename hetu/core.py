@@ -28,8 +28,7 @@ def db():
         if col not in cols:
             c.execute(f"ALTER TABLE papers ADD COLUMN {col} {ddl}")
     # D-1 静默迁移：存量低质（score=0 且非收藏）打 hidden，不进榜单/检索，不物理删
-    c.execute("UPDATE papers SET hidden=1 WHERE COALESCE(score,0)=0 AND COALESCE(fav,0)=0 "
-              "AND (directions IS NULL OR directions='' OR directions='nsfc' OR directions='nsfc-package')")
+    c.execute("UPDATE papers SET hidden=1 WHERE COALESCE(score,0)=0 AND COALESCE(fav,0)=0")
     c.commit()
     return c
 
