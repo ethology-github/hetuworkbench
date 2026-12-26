@@ -22,6 +22,9 @@ def db():
     CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT, note TEXT);
     """)
     cols = [r[1] for r in c.execute("PRAGMA table_info(papers)")]
+    for col, ddl in [("fav","INTEGER DEFAULT 0"),("feedback","INTEGER DEFAULT 0")]:
+        if col not in cols:
+            c.execute(f"ALTER TABLE papers ADD COLUMN {col} {ddl}")
     if "summary" not in cols:
         c.execute("ALTER TABLE papers ADD COLUMN summary TEXT DEFAULT ''")
         c.commit()

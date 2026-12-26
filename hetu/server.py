@@ -52,7 +52,7 @@ aside .verse{display:none}
 #menuBtn{display:block;background:rgba(255,255,255,.2);margin-bottom:10px}}"""
 
 NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/tools", "📊 文献计量"),
-       ("/nsfc", "🏛 国自然"), ("/audio", "🎧 音频简报"), ("/settings", "⚙️ 设置")]
+       ("/nsfc", "🏛 国自然"), ("/favorites", "⭐ 收藏夹"), ("/audio", "🎧 音频简报"), ("/settings", "⚙️ 设置")]
 
 def page(title, body, cur="/"):
     nav = "".join(f"<a href='{u}' class='{'on' if u == cur else ''}'>{n}</a>" for u, n in NAV)
@@ -71,11 +71,26 @@ def paper_card(p, note=""):
     link = f"<a href='https://doi.org/{html.escape(doi)}' target='_blank'>DOI 原文</a>" if doi else ""
     top_tag = "<span class='tag top'>TOP</span>" if core.is_top_journal(p.get('journal')) else ""
     summary = p.get('summary') or note
+    arxiv = ""
+    m = re.search(r"arxiv[:./ ]?(\d{4}\.\d{4,5})", (p.get('doi') or '') + " " + (p.get('url') or ''), re.I)
+    if m:
+        arxiv = f"<a href='https://arxiv.org/abs/{m.group(1)}' target='_blank'><button class='secondary' type='button'>arXiv 原文</button></a>"
+    else:
+        arxiv = "<button class='secondary' disabled style='opacity:.45;filter:grayscale(1)' title='无公开原文链接'>原文下载</button>"
+    pid = p.get('id')
+    acts = ""
+    if pid:
+        fav = "★ 已收藏" if p.get('fav') else "☆ 收藏"
+        acts = (f"<div style='margin-top:8px;display:flex;gap:8px;flex-wrap:wrap'>"
+                f"<form method='post' action='/fav' style='display:inline'><input type='hidden' name='id' value='{pid}'><button class='secondary'>{fav}</button></form>"
+                f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='1'><button class='secondary'>{'👍 已感兴趣' if p.get('feedback')==1 else '👍 感兴趣'}</button></form>"
+                f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='-1'><button class='secondary'>{'👎 已标记' if p.get('feedback')==-1 else '👎 不相关'}</button></form>"
+                f"{arxiv}</div>")
     return (f"<div class='card'>{top_tag}<span class='tag'>{html.escape(p.get('journal') or '未知期刊')}</span>"
             f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{html.escape(p['title'])}</b>"
             f"<div class='mut'>{html.escape(p.get('authors') or '')}</div>"
             + (f"<div style='font-size:16px'>💡 {html.escape(summary)}</div>" if summary else "")
-            + f"<div class='mut'>{(html.escape(p['abstract'][:200]) + '…') if p.get('abstract') else '（无摘要）'} {link}</div></div>")
+            + f"<div class='mut'>{(html.escape(p['abstract'][:200]) + '…') if p.get('abstract') else '（无摘要）'} {link}</div>{acts}</div>")
 
 def project_card(p, with_outputs_form=True):
     actions = ""
@@ -179,7 +194,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/":
             dirs = core.load_directions()
             total = c.execute("SELECT COUNT(*) n FROM papers").fetchone()["n"]
-            rows = c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC LIMIT 30").fetchall()
+            rows = c.execute("SELECT * FROM papers ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 30").fetchall()
             body = (f"<h2><span class='seal'>雷</span>文献雷达日报 · {time.strftime('%Y-%m-%d')}</h2><p class='mut'>本地库共 {total} 篇。"
                     f"方向：{'、'.join(d['name'] for d in dirs)}（各方向时间窗见配置，冷门方向放长）</p>"
                     f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
@@ -209,7 +224,7 @@ class H(BaseHTTPRequestHandler):
             direction = q.get("direction", [""])[0]; year = q.get("year", [""])[0]
             journal = q.get("journal", [""])[0]; fmt = q.get("export", [""])[0]
             only_top = q.get("top", [""])[0] == "1"
-            rows = [dict(r) for r in c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC")]
+            rows = [dict(r) for r in c.execute("SELECT * FROM papers ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC")]
             dirs = core.load_directions()
             dir_name = next((d["name"] for d in dirs if d["id"] == direction), "")
             filtered = [r for r in rows
@@ -327,6 +342,12 @@ class H(BaseHTTPRequestHandler):
                         + ("".join(project_card({**p, "end_year": None, "outputs": None}) for p in projects)
                            or "<p class='mut'>暂无，先查询或到「学科代码统计」页导入。</p>"))
             self.send_html(page("国自然", body, "/nsfc"))
+        elif u.path == "/favorites":
+            c = core.db()
+            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE fav=1 ORDER BY fetched_at DESC")]
+            body = ("<h2><span class='seal'>藏</span>收藏夹</h2><p class='mut'>你标记感兴趣的文献，点卡片上的收藏可取消。</p>"
+                    + ("".join(paper_card(r) for r in rows) or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
+            self.send_html(page("收藏夹", body, "/favorites"))
         elif u.path == "/audio":
             audio_dir = os.path.join(core.ROOT, "data", "audio")
             files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
@@ -392,6 +413,17 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page("未找到", "<h2>页面不存在</h2>"), 404)
 
     def do_POST(self):
+        _u = urllib.parse.urlparse(self.path)
+        if _u.path in ("/fav", "/feedback"):
+            f = self.form(); c = core.db()
+            pid = int(f.get("id", ["0"])[0] or 0)
+            if _u.path == "/fav":
+                c.execute("UPDATE papers SET fav=1-COALESCE(fav,0) WHERE id=?", (pid,))
+            else:
+                c.execute("UPDATE papers SET feedback=? WHERE id=?", (int(f.get("v",["0"])[0]), pid))
+            c.commit()
+            self.send_response(303); self.send_header("Location", self.headers.get("Referer", "/")); self.end_headers()
+            return
         u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
         if u.path == "/collect":
             from concurrent.futures import ThreadPoolExecutor
@@ -413,7 +445,7 @@ class H(BaseHTTPRequestHandler):
                     for p in papers:
                         core.upsert(c, p); added += 1
                     c.commit()  # 每方向短事务，不长持写锁
-            rows = c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC LIMIT 15").fetchall()
+            rows = c.execute("SELECT * FROM papers ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 15").fetchall()
             notes = model.summarize([dict(r) for r in rows])
             body = (f"<h2>采集完成</h2><p>本次入库/更新 {added} 篇"
                     + ("，已生成智能要点。" if notes else "（无智能要点，显示摘要摘录）。") + "</p>"
@@ -562,6 +594,12 @@ class H(BaseHTTPRequestHandler):
             body += (f"<h3>参考文献（GB/T 7714）</h3><pre>{html.escape(gbt7714(papers))}</pre>"
                      f"<h3>BibTeX</h3><pre>{html.escape(bibtex(papers))}</pre>")
             self.send_html(page("申报文献包", body, "/nsfc"))
+        elif u.path == "/favorites":
+            c = core.db()
+            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE fav=1 ORDER BY fetched_at DESC")]
+            body = ("<h2><span class='seal'>藏</span>收藏夹</h2><p class='mut'>你标记感兴趣的文献，点卡片上的收藏可取消。</p>"
+                    + ("".join(paper_card(r) for r in rows) or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
+            self.send_html(page("收藏夹", body, "/favorites"))
         elif u.path == "/audio":
             audio_dir = os.path.join(core.ROOT, "data", "audio")
             files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
