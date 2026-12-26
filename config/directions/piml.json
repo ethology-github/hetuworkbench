@@ -1,0 +1,14 @@
+{
+ "id": "piml",
+ "name": "物理引导机器学习",
+ "queries_en": [
+  "physics-informed machine learning hydrology",
+  "physics-guided neural network water quality"
+ ],
+ "keywords": [
+  "physics-informed",
+  "physics-guided",
+  "constrained learning",
+  "PIML"
+ ]
+}

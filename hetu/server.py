@@ -1,0 +1,169 @@
+"""河图科研工作台本地服务：python3 -m hetu.server → http://127.0.0.1:8765
+仅标准库。脚本优先，模型可选。"""
+import html, json, os, time, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from . import core, model
+from .collectors import collect_direction, collect_top_journals, crossref_search
+from .tools import trend_tool, bibtex, gbt7714
+
+CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f4f7f5;color:#17352b;margin:0;line-height:1.7}
+header{background:linear-gradient(135deg,#064e3b,#0f766e);color:#fff;padding:18px 28px}
+header a{color:#ccfbf1;margin-right:18px;text-decoration:none}main{max-width:980px;margin:24px auto;padding:0 18px}
+.card{background:#fff;border:1px solid #d8e4de;border-radius:12px;padding:16px 20px;margin:14px 0}
+.tag{background:#ccfbf1;color:#115e59;border-radius:999px;padding:0 9px;font-size:12px;margin-right:6px}
+.mut{color:#5b6f68;font-size:14px}button{background:#0f766e;color:#fff;border:0;border-radius:8px;padding:9px 20px;font-size:15px;cursor:pointer}
+input,textarea,select{width:100%;padding:9px;border:1px solid #cbd5d1;border-radius:8px;font-size:15px;margin:6px 0}
+pre{white-space:pre-wrap;background:#f8faf9;border:1px solid #e2e8e5;border-radius:8px;padding:12px;font-size:13px}"""
+
+def page(title, body):
+    return (f"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
+            f"<title>{title} · 河图科研工作台</title><style>{CSS}</style></head><body>"
+            f"<header><b style='font-size:19px'>🌊 河图科研工作台</b><nav style='margin-top:6px'>"
+            f"<a href='/'>📡 文献雷达</a><a href='/qa'>📚 知识库问答</a><a href='/tools'>🧰 流域工具箱</a>"
+            f"<a href='/nsfc'>🎯 国自然文献包</a><a href='/settings'>⚙️ 设置</a></nav></header>"
+            f"<main>{body}</main></body></html>")
+
+def paper_card(p, note=""):
+    doi = p["doi"] if not str(p["doi"]).startswith("title:") else ""
+    link = f"<a href='https://doi.org/{html.escape(doi)}' target='_blank'>DOI 原文</a>" if doi else ""
+    return (f"<div class='card'><span class='tag'>{html.escape(p['journal'] or '未知期刊')}</span>"
+            f"<span class='tag'>{html.escape(p['date'] or '')}</span><b>{html.escape(p['title'])}</b>"
+            f"<div class='mut'>{html.escape(p['authors'] or '')}</div>"
+            + (f"<div>💡 {html.escape(note)}</div>" if note else "")
+            + f"<div class='mut'>{(html.escape(p['abstract'][:280]) + '…') if p['abstract'] else '（无摘要）'} {link}</div></div>")
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send_html(self, s):
+        b = s.encode(); self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def form(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode()).items()}
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
+        c = core.db()
+        if u.path == "/":
+            dirs = core.load_directions()
+            total = c.execute("SELECT COUNT(*) n FROM papers").fetchone()["n"]
+            today = time.strftime("%Y-%m-%d")
+            rows = c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC LIMIT 30").fetchall()
+            body = (f"<h2>文献雷达日报 · {today}</h2><p class='mut'>本地库共 {total} 篇。"
+                    f"方向：{'、'.join(d['name'] for d in dirs)}</p>"
+                    f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button> "
+                    f"<span class='mut'>（Crossref + 顶刊监控，约 1 分钟）</span></form>")
+            body += "".join(paper_card(dict(r)) for r in rows) or "<p>库中暂无文献，点上方按钮采集。</p>"
+            self.send_html(page("文献雷达", body))
+        elif u.path == "/qa":
+            self.send_html(page("知识库问答",
+                "<h2>知识库问答</h2><p class='mut'>先本地检索，再由模型组织带引用回答；无模型时返回检索片段。</p>"
+                "<form method='post' action='/qa'><input name='q' placeholder='例如：拆坝后鱼类上溯受什么因素影响？'>"
+                "<button>提问</button></form>"))
+        elif u.path == "/tools":
+            self.send_html(page("流域工具箱",
+                "<h2>流域工具箱 · 趋势检验</h2><p class='mut'>粘贴两列数据（年份,数值），脚本计算 Mann-Kendall 趋势与 Sen 斜率并绘图，零 token。</p>"
+                "<form method='post' action='/tools'><textarea name='data' rows='10' "
+                "placeholder='2015,12.3&#10;2016,12.8&#10;…'></textarea><button>计算</button></form>"))
+        elif u.path == "/nsfc":
+            self.send_html(page("国自然文献包",
+                "<h2>国自然文献包</h2><p class='mut'>输入方向关键词（英文效果最佳），生成近 5 年文献清单、热点素材与引用导出。</p>"
+                "<form method='post' action='/nsfc'><input name='q' placeholder='例如：dam removal fish habitat restoration'>"
+                "<button>生成文献包</button></form>"))
+        elif u.path == "/settings":
+            cfg = core.load_local()
+            self.send_html(page("设置",
+                "<h2>设置</h2><p class='mut'>模型 key 只存本机 config/local.json，不上传。"
+                "默认 Agnes 免费模型（platform.agnes-ai.cn 注册获取 key）；也可填任意 OpenAI 兼容接口。"
+                "不填 key 工作台照常运行，只是没有智能摘要与问答组织。</p>"
+                "<form method='post' action='/settings'>"
+                f"<label>模型 API Key</label><input name='model_key' value='{html.escape(cfg.get('model_key',''))}'>"
+                f"<label>接口地址</label><input name='model_base' value='{html.escape(cfg.get('model_base','https://apihub.agnes-ai.cn/v1'))}'>"
+                f"<label>模型名</label><input name='model_name' value='{html.escape(cfg.get('model_name','agnes-2.0-flash'))}'>"
+                f"<label>OpenAlex Key（可选）</label><input name='openalex_key' value='{html.escape(cfg.get('openalex_key',''))}'>"
+                "<button>保存</button></form>"))
+        else:
+            self.send_response(404); self.end_headers()
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
+        if u.path == "/collect":
+            since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 30 * 86400))
+            from concurrent.futures import ThreadPoolExecutor
+            dirs = core.load_directions()
+            all_kw = [k for d in dirs for k in d.get("keywords", [])]
+            added, errors = 0, []
+            with ThreadPoolExecutor(max_workers=6) as ex:
+                jobs = [ex.submit(collect_direction, d, since, 15) for d in dirs]
+                jobs.append(ex.submit(collect_top_journals, all_kw, since))
+                for job in jobs:
+                    papers, errs = job.result()
+                    errors += errs
+                    for p in papers:
+                        core.upsert(c, p); added += 1
+            c.commit()
+            rows = c.execute("SELECT * FROM papers ORDER BY score DESC, date DESC LIMIT 15").fetchall()
+            notes = model.summarize([dict(r) for r in rows])
+            body = (f"<h2>采集完成</h2><p>本次入库/更新 {added} 篇"
+                    + ("，已生成智能要点。" if notes else "（未配置模型，显示摘要摘录）。") + "</p>"
+                    + (f"<p class='mut'>部分来源提示：{html.escape('; '.join(errors[:3]))}</p>" if errors else "")
+                    + "".join(paper_card(dict(r), notes.get(i, "")) for i, r in enumerate(rows))
+                    + "<p><a href='/'>← 返回雷达首页</a></p>")
+            self.send_html(page("采集结果", body))
+        elif u.path == "/qa":
+            q = f.get("q", "")
+            rows = [dict(r) for r in core.search(c, q, 8)]
+            if not rows:
+                self.send_html(page("问答", f"<h2>「{html.escape(q)}」</h2><p>本地库未检索到相关文献。先到雷达页采集，或换关键词。</p>"))
+                return
+            listing = "\n".join(f"[{i+1}] {r['title']}（{r['journal']}, {r['year']}）{r['abstract'][:600]}"
+                                for i, r in enumerate(rows))
+            ans = model.chat(f"问题：{q}\n\n文献：\n{listing}\n\n依据文献回答，每条论断后标 [序号]。")
+            body = f"<h2>「{html.escape(q)}」</h2>"
+            body += (f"<div class='card'>{html.escape(ans)}</div>" if ans
+                     else "<p class='mut'>未配置模型，以下为检索到的相关文献片段：</p>")
+            body += "".join(paper_card(r) for r in rows)
+            self.send_html(page("问答", body))
+        elif u.path == "/tools":
+            svg, msg = trend_tool(f.get("data", ""))
+            self.send_html(page("工具箱", f"<h2>趋势检验结果</h2><p>{html.escape(msg)}</p>{svg or ''}"
+                                          "<p><a href='/tools'>← 再算一组</a></p>"))
+        elif u.path == "/nsfc":
+            q = f.get("q", "")
+            since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 5 * 365 * 86400))
+            try:
+                papers = crossref_search(q, rows=40, since=since)
+            except Exception as e:
+                papers = []; err = str(e)
+            else:
+                err = ""
+            for p in papers:
+                p["directions"] = ["nsfc"]; core.upsert(c, p)
+            c.commit()
+            listing = "\n".join(f"[{i+1}] {p['title']}（{p['journal']}, {p['year']}）{p['abstract'][:300]}"
+                                for i, p in enumerate(papers[:20]))
+            brief = model.chat(f"方向：{q}\n文献：\n{listing}\n\n归纳：1) 研究热点 2) 研究空白 3) 立项依据素材提纲。每条标 [序号]。") if papers else None
+            body = f"<h2>国自然文献包 · {html.escape(q)}</h2>"
+            body += f"<p>近 5 年相关文献 {len(papers)} 篇，已入库。</p>"
+            if err: body += f"<p class='mut'>采集提示：{html.escape(err)}</p>"
+            if brief: body += f"<div class='card'><b>热点 / 空白 / 立项素材</b><br>{html.escape(brief)}</div>"
+            body += "".join(paper_card(p) for p in papers[:15])
+            body += (f"<h3>参考文献（GB/T 7714）</h3><pre>{html.escape(gbt7714(papers))}</pre>"
+                     f"<h3>BibTeX</h3><pre>{html.escape(bibtex(papers))}</pre>")
+            self.send_html(page("国自然文献包", body))
+        elif u.path == "/settings":
+            path = os.path.join(core.ROOT, "config", "local.json")
+            json.dump({k: f.get(k, "") for k in ("model_key", "model_base", "model_name", "openalex_key")},
+                      open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            self.send_html(page("设置", "<h2>已保存</h2><p><a href='/'>← 返回首页</a></p>"))
+        else:
+            self.send_response(404); self.end_headers()
+
+def main():
+    port = int(os.environ.get("HETU_PORT", "8765"))
+    print(f"河图科研工作台已启动：http://127.0.0.1:{port} （Ctrl+C 停止）")
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+
+if __name__ == "__main__":
+    main()

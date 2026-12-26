@@ -1,0 +1,15 @@
+{
+ "id": "pollutants",
+ "name": "新污染物",
+ "queries_en": [
+  "emerging contaminants river basin",
+  "microplastics freshwater ecotoxicology"
+ ],
+ "keywords": [
+  "emerging contaminant",
+  "microplastic",
+  "PFAS",
+  "新污染物",
+  "微塑料"
+ ]
+}

@@ -1,0 +1,65 @@
+"""河图科研工作台核心：本地 SQLite 文献库 + 全文检索。仅标准库。"""
+import json, os, re, sqlite3, time
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB = os.path.join(ROOT, "data", "hetu.db")
+
+def db():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS papers(
+      id INTEGER PRIMARY KEY, doi TEXT UNIQUE, title TEXT, authors TEXT,
+      journal TEXT, year INTEGER, date TEXT, abstract TEXT, url TEXT,
+      source TEXT, directions TEXT, score REAL DEFAULT 0, fetched_at TEXT);
+    CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(title, abstract, journal, tokenize='trigram');
+    CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT, note TEXT);
+    """)
+    return c
+
+def upsert(c, p):
+    doi = (p.get("doi") or "").lower().replace("https://doi.org/", "").strip() or None
+    key = doi or ("title:" + re.sub(r"\W+", "", (p.get("title") or "").lower())[:80])
+    cur = c.execute("SELECT id FROM papers WHERE doi=?", (key,)).fetchone()
+    vals = (key, p.get("title",""), p.get("authors",""), p.get("journal",""),
+            p.get("year"), p.get("date",""), p.get("abstract",""), p.get("url",""),
+            p.get("source",""), ",".join(p.get("directions",[])), p.get("score",0),
+            time.strftime("%Y-%m-%d %H:%M"))
+    if cur:
+        c.execute("""UPDATE papers SET title=?,authors=?,journal=?,year=?,date=?,abstract=?,url=?,source=?,directions=?,score=?,fetched_at=? WHERE doi=?""",
+                  vals[1:] + (key,)); pid = cur["id"]
+    else:
+        pid = c.execute("""INSERT INTO papers(doi,title,authors,journal,year,date,abstract,url,source,directions,score,fetched_at)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", vals).lastrowid
+    c.execute("DELETE FROM papers_fts WHERE rowid=?", (pid,))
+    c.execute("INSERT INTO papers_fts(rowid,title,abstract,journal) VALUES(?,?,?,?)",
+              (pid, p.get("title",""), p.get("abstract",""), p.get("journal","")))
+    return pid
+
+def search(c, q, limit=20):
+    q = (q or "").strip()
+    if not q: return []
+    try:
+        rows = c.execute("""SELECT p.* FROM papers_fts f JOIN papers p ON p.id=f.rowid
+                            WHERE papers_fts MATCH ? ORDER BY rank LIMIT ?""",
+                         ('"' + q.replace('"','') + '"', limit)).fetchall()
+        if rows: return rows
+    except sqlite3.Error:
+        pass
+    terms = [t for t in q.replace("，", " ").split() if len(t) > 1] or [q]
+    cond = " OR ".join("(title LIKE ? OR abstract LIKE ?)" for _ in terms)
+    args = [x for t in terms for x in (f"%{t}%", f"%{t}%")]
+    return c.execute(f"SELECT * FROM papers WHERE {cond} ORDER BY score DESC, date DESC LIMIT ?",
+                     args + [limit]).fetchall()
+
+def load_directions():
+    d = os.path.join(ROOT, "config", "directions"); out = []
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".json"):
+            out.append(json.load(open(os.path.join(d, f), encoding="utf-8")))
+    return out
+
+def load_local():
+    p = os.path.join(ROOT, "config", "local.json")
+    if os.path.exists(p):
+        return json.load(open(p, encoding="utf-8"))
+    return {}
