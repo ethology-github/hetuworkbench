@@ -331,14 +331,26 @@ class H(BaseHTTPRequestHandler):
             audio_dir = os.path.join(core.ROOT, "data", "audio")
             files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
                 if os.path.isdir(audio_dir) else []
+            feed_path = os.path.join(core.ROOT, "config", "audio_feed.json")
+            episodes = []
+            if os.path.exists(feed_path):
+                try:
+                    episodes = json.load(open(feed_path, encoding="utf-8")).get("episodes", [])
+                except Exception:
+                    episodes = []
             items = "".join(
+                f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
+                f"<span class='mut'>{html.escape(e.get('date',''))} · 云端在线播放</span><br>"
+                f"<audio controls preload='none' style='width:100%;margin-top:8px' src='{html.escape(e.get('url',''))}'></audio></div>"
+                for e in episodes)
+            items += "".join(
                 f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
-                for f in files)
+                for f in files if f != "latest.mp3")
             body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
                     "<p class='mut'>每周一文献雷达后生成约 5 分钟中文音频简报，筛选当周新论文到中心主线，附深读候选排序。"
-                    "把 mp3 放到工作台 data/audio/ 目录即在此列出播放。</p>"
-                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成，放入 data/audio/ 后刷新本页即可播放。</div>"))
+                    "最新一期存云端（GitHub），点击直接在线播放不用下载；每周更新覆盖旧期，只保留最新。</p>"
+                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成并发布到云端。</div>"))
             self.send_html(page("音频简报", body, "/audio"))
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
@@ -542,14 +554,26 @@ class H(BaseHTTPRequestHandler):
             audio_dir = os.path.join(core.ROOT, "data", "audio")
             files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
                 if os.path.isdir(audio_dir) else []
+            feed_path = os.path.join(core.ROOT, "config", "audio_feed.json")
+            episodes = []
+            if os.path.exists(feed_path):
+                try:
+                    episodes = json.load(open(feed_path, encoding="utf-8")).get("episodes", [])
+                except Exception:
+                    episodes = []
             items = "".join(
+                f"<div class='card'><b>🎧 {html.escape(e.get('title',''))}</b> "
+                f"<span class='mut'>{html.escape(e.get('date',''))} · 云端在线播放</span><br>"
+                f"<audio controls preload='none' style='width:100%;margin-top:8px' src='{html.escape(e.get('url',''))}'></audio></div>"
+                for e in episodes)
+            items += "".join(
                 f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
-                for f in files)
+                for f in files if f != "latest.mp3")
             body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
                     "<p class='mut'>每周一文献雷达后生成约 5 分钟中文音频简报，筛选当周新论文到中心主线，附深读候选排序。"
-                    "把 mp3 放到工作台 data/audio/ 目录即在此列出播放。</p>"
-                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成，放入 data/audio/ 后刷新本页即可播放。</div>"))
+                    "最新一期存云端（GitHub），点击直接在线播放不用下载；每周更新覆盖旧期，只保留最新。</p>"
+                    + (items or "<div class='card'>暂无音频。首期简报将于周一雷达后生成并发布到云端。</div>"))
             self.send_html(page("音频简报", body, "/audio"))
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
