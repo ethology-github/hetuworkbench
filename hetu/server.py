@@ -2,7 +2,7 @@
 仅标准库。脚本优先，模型可选。定位日常工作与文献管理。"""
 import csv, datetime, html, io, json, os, re, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import core, model, wiki
+from . import core, model, wiki, guanlan
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
 from .tools import bibliometrics_html, knowledge_graph, bibtex, gbt7714
 from . import nsfc as nsfc_mod
@@ -612,10 +612,29 @@ class H(BaseHTTPRequestHandler):
                 f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
                 for f in files)
+            latest = guanlan.load_latest()
+            gen = ("<div class='card'><form method='post' action='/guanlan-generate'>"
+                   "<button>🎬 生成本周简报</button></form>"
+                   "<p class='mut'>按你的收藏/兴趣反馈/初始化专业，从本周顶刊新文中选文；"
+                   "填了 Agnes key 由模型分析话题并写分幕脚本，没填或失败自动规则版。"
+                   "动画与朗读全在本地浏览器编程实现，不生成视频、不耗大 token。</p></div>")
+            player = ""
+            if latest and latest.get("scenes"):
+                text = "".join(
+                    f"<p><b>{i+1}. {html.escape(s.get('title',''))}</b> "
+                    f"<span class='tag'>{html.escape(guanlan.ANIM_LABEL.get(s.get('anim',''),''))}</span><br>"
+                    f"{html.escape(s.get('narration',''))}"
+                    + (f"<br><span class='mut'>DOI: {html.escape(s['doi'])}</span>" if s.get("doi") else "")
+                    + "</p>" for i, s in enumerate(latest["scenes"]))
+                player = (f"<div class='card'><b>🌊 {html.escape(latest.get('topic','本周顶刊动向'))}</b> "
+                          f"<span class='mut'>{html.escape(latest.get('generated_at',''))} · "
+                          f"{html.escape(latest.get('mode',''))} · 候选 {latest.get('candidates',0)} 篇"
+                          f"（顶刊 {latest.get('top_count',0)}）</span></div>"
+                          + guanlan.player_html(latest)
+                          + f"<div class='card'><h3>简报文字版</h3>{text}</div>")
             body = ("<h2><span class='seal'>澜</span>观澜知新 · 本周顶刊动画简报</h2>"
-                    "<p class='mut'>观水有术，必观其澜——温故而知新。每周一期，总结本周最新更新里最值得关注的内容，优先顶刊；在线收听或读文字版，本地 data/audio/ 中的 mp3 可直接播放。</p>"
-                    + online
-                    + (items or "<div class='card'>暂无本地音频文件。</div>"))
+                    "<p class='mut'>观水有术，必观其澜——温故而知新。每周一期，按你最关注的话题生成，优先顶刊。</p>"
+                    + gen + player + online + items)
             self.send_html(page("观澜知新 · 本周顶刊动画简报", body, "/audio"))
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
@@ -681,7 +700,15 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Location", ref if ref.startswith("http://127.0.0.1") else "/"); self.end_headers()
             return
         u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
-        if u.path == "/wiki-regen":
+        if u.path == "/guanlan-generate":
+            data = guanlan.generate(c)
+            if data.get("scenes"):
+                self.send_response(303); self.send_header("Location", "/audio"); self.end_headers()
+            else:
+                self.send_html(page("观澜知新",
+                    f"<h2>{html.escape(data.get('note','暂无内容'))}</h2>"
+                    "<p><a href='/audio'>← 返回观澜知新</a></p>", "/audio"))
+        elif u.path == "/wiki-regen":
             s = wiki.generate(c, force=True)
             msg = (f"wiki 已重新生成：收藏 {s['fav_count']} 篇，概念页 {len(s['pages'])} 个（{s['mode']}）。"
                    if s["generated_at"] else "暂无收藏，未生成。")
