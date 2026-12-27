@@ -149,7 +149,7 @@ def _save_top_state(state):
     json.dump(state, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     os.replace(tmp, TOP_STATE)
 
-def crossref_journal_latest(issn, since, rows=100):
+def crossref_journal_latest(issn, since, rows=10):
     """按 ISSN 直拉该刊最新文章（不带 query.title，避免相关性排序漏掉新文）。
     分页拉取（每页 50）：rows=100 带摘要的单响应达数 MB，易被链路截断
     （2026-12-27 实测 IncompleteRead），分页后单请求体积小、成功率高。"""
@@ -179,10 +179,12 @@ def crossref_journal_latest(issn, since, rows=100):
         offset += len(batch)
     return [_crossref_item(it, "top-journal") for it in items]
 
-def collect_top_journals(keywords=None, since=None, rows=100):
+def collect_top_journals(keywords=None, since=None, rows=10):
     """顶刊雷达：全部顶刊按 ISSN 增量拉最新、全收不设关键词过滤。
     keywords/since 参数保留兼容旧调用，已不使用：起始日取每刊上次采集日
-    （data/top_state.json），无记录则 30 天前。返回 (papers, errors)，
+    （data/top_state.json），但窗口最多回溯 7 天、每刊最多最新 10 篇
+    （2026-12-27 用户定：雷达重在“新”不在“全”，控制量与耗时）。
+    返回 (papers, errors)，
     papers 按 DOI 去重；单刊失败跳过并记录，不推进该刊状态。"""
     monitored, seen = [], set()
     for tier, name, issn in top_journals():
@@ -193,11 +195,11 @@ def collect_top_journals(keywords=None, since=None, rows=100):
         monitored = [("综合", n, i) for n, i in TOP_JOURNALS.items()]
     state = _load_top_state()
     today = time.strftime("%Y-%m-%d")
-    default_since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 30 * 86400))
+    default_since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 7 * 86400))
 
     def run(entry):
         tier, name, issn = entry
-        start = state.get(issn.upper()) or default_since
+        start = max(state.get(issn.upper()) or default_since, default_since)  # 窗口封顶 7 天
         papers = []
         try:
             items = crossref_journal_latest(issn, start, rows=rows)
@@ -237,13 +239,15 @@ def collect_top_journals(keywords=None, since=None, rows=100):
     return sorted(out.values(), key=lambda x: x.get("date") or "", reverse=True), errors
 
 
-def fill_abstracts_openalex(papers):
+def fill_abstracts_openalex(papers, max_batches=None):
     """用 OpenAlex 按 DOI 批量补全缺失摘要（需 key）。"""
     key = load_local().get("openalex_key") or ""
     missing = [p for p in papers if not p.get("abstract") and p.get("doi")]
     if not key or not missing:
         return 0
     filled = 0
+    if max_batches is not None:
+        missing = missing[:max_batches * 25]  # 限批：OpenAlex 慢时不串行堵住采集请求
     for i in range(0, len(missing), 25):
         batch = missing[i:i+25]
         params = {"filter": "doi:" + "|".join(p["doi"] for p in batch),

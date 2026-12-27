@@ -641,7 +641,8 @@ class H(BaseHTTPRequestHandler):
                     name, (papers, errs) = job.result()
                     if errs:
                         failed.append(f"{name}：{'; '.join(errs[:2])}")
-                    fill_abstracts_openalex(papers)  # 网络调用在事务外
+                    if name != "顶刊雷达":  # 顶刊跳过摘要补全，Crossref 自带摘要有则用
+                        fill_abstracts_openalex(papers, max_batches=2)  # 方向限 2 批，不串行阻塞
                     for p in papers:
                         core.upsert(c, p); added += 1
                     c.commit()  # 每方向短事务，不长持写锁
