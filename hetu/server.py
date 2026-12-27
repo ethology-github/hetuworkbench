@@ -577,7 +577,11 @@ class H(BaseHTTPRequestHandler):
                 f"<label>模型名</label><input name='model_name' value='{html.escape(cfg.get('model_name') or model.DEFAULT_MODEL)}'>"
                 "<label>OpenAlex Key（可选）</label>"
                 "<input type='password' name='openalex_key' placeholder='已保存则留空'>"
-                "<button>保存</button></form>" + init_block() + update_block(), "/settings"))
+                "<button>保存</button></form>" + init_block() + update_block()
+                + "<h3>免责声明</h3><p class='mut'>本工作台供个人学习、研究、教学使用与修改，不得商用；"
+                  "按「现状」提供，不附带任何明示或默示担保，使用后果由使用者自行承担。"
+                  "文献元数据与摘要版权归原出版方与作者所有；模型生成内容仅供参考，引用前请核对原文与 DOI。"
+                  "再分发须保留本声明（全文见仓库 LICENSE）。</p>", "/settings"))
         else:
             self.send_html(page("未找到", "<h2>页面不存在</h2>"), 404)
 
