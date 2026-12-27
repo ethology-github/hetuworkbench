@@ -4,7 +4,7 @@ import csv, datetime, html, io, json, os, re, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import core, model, wiki, guanlan
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
-from .tools import bibliometrics_html, knowledge_graph, bibtex, gbt7714
+from .tools import knowledge_graph, bibtex, gbt7714
 from . import nsfc as nsfc_mod
 
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
@@ -457,99 +457,14 @@ class H(BaseHTTPRequestHandler):
                 body = "<p>该 wiki 页不存在，先到文献wiki页生成。</p><p><a href='/wiki'>← 返回</a></p>"
             self.send_html(page("文献wiki", body, "/wiki"))
         elif u.path == "/wiki":
-            direction = q.get("direction", [""])[0]; year = q.get("year", [""])[0]
-            journal = q.get("journal", [""])[0]; fmt = q.get("export", [""])[0]
-            only_top = q.get("top", [""])[0] == "1"
             rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC")]
-            dirs = core.load_directions()
-            dir_name = next((d["name"] for d in dirs if d["id"] == direction), "")
-            filtered = [r for r in rows
-                        if (not direction or direction in (r["directions"] or ""))
-                        and (not year or str(r["year"]) == year)
-                        and (not journal or core.norm_journal(r["journal"]) == core.norm_journal(journal))
-                        and (not only_top or core.is_top_journal(r["journal"], r.get("issn")))]
-            if fmt in ("csv", "bibtex", "gbt"):
-                if fmt == "csv":
-                    buf = io.StringIO(); w = csv.writer(buf)
-                    w.writerow(["title", "authors", "journal", "year", "doi"])
-                    for r in filtered: w.writerow([r["title"], r["authors"], r["journal"], r["year"], r["doi"]])
-                    text = buf.getvalue()
-                elif fmt == "bibtex":
-                    text = bibtex(filtered)
-                else:
-                    text = gbt7714(filtered)
-                b = text.encode(); self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.send_header("Content-Disposition", f"attachment; filename=hetu-export.{fmt if fmt=='csv' else 'txt'}")
-                self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-                return
-            import collections as _c
-            def bars(items, title, link_fn=None):
-                if not items:
-                    return f"<h3>{title}</h3><p class='mut'>暂无数据</p>"
-                mx = max((v for _, v in items), default=0) or 1
-                out = [f"<h3>{title}</h3>" + ("<p class='mut'>点击条目可下钻</p>" if link_fn else "")]
-                for k, v in items:
-                    bar = (f"<span style='display:inline-block;background:#6b4c9a;height:16px;border-radius:3px;"
-                           f"width:{max(4, v/mx*320):.0f}px;vertical-align:middle'></span> <b>{v}</b>")
-                    label = html.escape(str(k))
-                    if link_fn:
-                        label = f"<a href='{link_fn(k)}'>{label}</a>"
-                    out.append(f"<div style='margin:3px 0'><span style='display:inline-block;width:240px;text-align:right'>{label}</span> {bar}</div>")
-                return "".join(out)
-            if not direction and not journal:
-                # 全库总览：无筛选控件
-                dir_counts = [(d["name"], sum(1 for r in rows if d["id"] in (r["directions"] or ""))) for d in dirs]
-                name_to_id = {d["name"]: d["id"] for d in dirs}
-                cur_year = int(time.strftime("%Y"))
-                year_counts = sorted(_c.Counter(r["year"] for r in rows if r["year"] and r["year"] <= cur_year).items())
-                _pp = ("research square","zenodo","arxiv","biorxiv","medrxiv","ssrn","preprints.org","chemrxiv","eartharxiv")
-                jcount = _c.Counter(html.unescape(r["journal"]) for r in rows if r["journal"] and not any(x in r["journal"].lower() for x in _pp))
-                top_counts = [(j, n) for j, n in jcount.most_common() if core.is_top_journal(j)]
-                from .tools import bibliometrics as _bm
-                kw_counts = _bm(rows)["keywords"][:12]
-                svg, _ = knowledge_graph(rows)
-                body = (wiki_block(c)
-                        + "<h3>📊 文献计量概览</h3>"
-                        f"<p>本地库共 <b>{len(rows)}</b> 篇。</p>"
-                        + bars(dir_counts, "收了什么 · 方向分布",
-                               lambda k: f"/wiki?direction={name_to_id.get(k,'')}")
-                        + bars(year_counts, "收了什么 · 年代分布")
-                        + bars(top_counts, "谁在发 · 顶刊分布",
-                               lambda k: f"/wiki?journal={urllib.parse.quote(str(k))}")
-                        + bars(jcount.most_common(12), "谁在发 · 全部期刊 Top 12",
-                               lambda k: f"/wiki?journal={urllib.parse.quote(str(k))}")
-                        + bars(kw_counts, "在谈什么 · 标题关键词 Top 12")
-                        + "<h3>在谈什么 · 知识图谱</h3>" + svg
-                        + "<p class='mut'>连线为同一篇文献内的概念共现，线宽=共现篇数。</p>")
-            else:
-                scope = dir_name or journal
-                cur_year = int(time.strftime("%Y"))
-                years = sorted({r["year"] for r in filtered if r["year"] and r["year"] <= cur_year}, reverse=True)
-                jcount = _c.Counter(html.unescape(r["journal"]) for r in filtered if r["journal"])
-                journals = [j for j, _ in jcount.most_common(30)]
-                def opts(vals, cur, label):
-                    return f"<option value=''>{label}</option>" + "".join(
-                        f"<option value='{html.escape(str(v))}' {'selected' if str(v)==cur else ''}>{html.escape(str(v))}</option>" for v in vals)
-                svg, _ = knowledge_graph(filtered)
-                body = (f"<h2><span class='seal'>衡</span>{html.escape(scope)} · 计量分析</h2>"
-                        "<p><a href='/wiki'>← 返回文献wiki</a></p>"
-                        f"<p class='mut'>当前范围：{html.escape(scope)}，共 {len(filtered)} 篇。</p>"
-                        "<form method='get' action='/wiki'>"
-                        f"<input type='hidden' name='direction' value='{html.escape(direction)}'>"
-                        f"<select name='year'>{opts(years, year, '全部年份')}</select>"
-                        f"<select name='journal'>{opts(journals, journal, '全部期刊')}</select>"
-                        f"<label><input type='checkbox' name='top' value='1' {'checked' if only_top else ''} style='width:auto'> 只看顶刊</label>"
-                        "<button>筛选</button></form>"
-                        "<p class='mut'>导出：" + " · ".join(
-                            "<a href='/wiki?" + urllib.parse.urlencode(
-                                {k: v for k, v in [("direction", direction), ("year", year),
-                                 ("journal", journal), ("top", "1" if only_top else ""), ("export", fmt)] if v})
-                            + f"'>{label}</a>"
-                            for fmt, label in [("csv", "CSV"), ("bibtex", "BibTeX"), ("gbt", "GB/T 7714")]) + "</p>"
-                        + bibliometrics_html(filtered)
-                        + "<h3>知识图谱</h3>" + svg
-                        + "<h3>文献列表</h3>" + "".join(paper_card(r) for r in filtered[:30]))
+            favs = [r for r in rows if r.get("fav")]
+            svg, _ = knowledge_graph(favs or rows)
+            body = (wiki_block(c)
+                    + "<h3>🕸 知识图谱</h3>"
+                    + "<p class='mut'>流域 → 压力因子 → 生态响应 → 研究方法；连线为同一篇文献内的概念共现，线宽=共现篇数"
+                    + ("（基于收藏文献）。</p>" if favs else "（暂无收藏，先按本地库绘制；收藏后图谱聚焦你的知识体系）。</p>")
+                    + f"<div class='card'>{svg}</div>")
             self.send_html(page("文献wiki", body, "/wiki"))
         elif u.path in ("/nsfc", "/nsfc-history"):
             tab = q.get("tab", ["projects"])[0]
