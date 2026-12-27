@@ -28,9 +28,13 @@ def db():
     cols = [r[1] for r in c.execute("PRAGMA table_info(papers)")]
     for col, ddl in [("fav","INTEGER DEFAULT 0"),("feedback","INTEGER DEFAULT 0"),
                      ("summary","TEXT DEFAULT ''"),("issn","TEXT DEFAULT ''"),
-                     ("hidden","INTEGER DEFAULT 0"),("fav_at","TEXT DEFAULT ''")]:
+                     ("hidden","INTEGER DEFAULT 0"),("fav_at","TEXT DEFAULT ''"),
+                     ("added_at","TEXT DEFAULT ''")]:
         if col not in cols:
             c.execute(f"ALTER TABLE papers ADD COLUMN {col} {ddl}")
+    # added_at 只记首次入库（fetched_at 每次更新都会刷新，不能作时效依据）
+    c.execute("UPDATE papers SET added_at=COALESCE(NULLIF(fetched_at,''),?) "
+              "WHERE COALESCE(added_at,'')=''", (time.strftime("%Y-%m-%d %H:%M"),))
     # D-1 静默迁移：存量低质（score=0 且非收藏）打 hidden，不进榜单/检索，不物理删
     c.execute("UPDATE papers SET hidden=1 WHERE COALESCE(score,0)=0 AND COALESCE(fav,0)=0")
     c.commit()
@@ -67,12 +71,35 @@ def upsert(c, p):
         c.execute("""UPDATE papers SET title=?,authors=?,journal=?,year=?,date=?,abstract=?,url=?,source=?,directions=?,score=?,fetched_at=?,issn=?,hidden=? WHERE doi=?""",
                   vals[1:] + (key,)); pid = cur["id"]
     else:
-        pid = c.execute("""INSERT INTO papers(doi,title,authors,journal,year,date,abstract,url,source,directions,score,fetched_at,issn,hidden)
-                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", vals).lastrowid
+        pid = c.execute("""INSERT INTO papers(doi,title,authors,journal,year,date,abstract,url,source,directions,score,fetched_at,issn,hidden,added_at)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        vals + (time.strftime("%Y-%m-%d %H:%M"),)).lastrowid
     c.execute("DELETE FROM papers_fts WHERE rowid=?", (pid,))
     c.execute("INSERT INTO papers_fts(rowid,title,abstract,journal) VALUES(?,?,?,?)",
               (pid, p.get("title",""), p.get("abstract",""), p.get("journal","")))
     return pid
+
+EXPIRY_DAYS = 10
+def purge_expired(c, days=EXPIRY_DAYS):
+    """雷达求新不求量：未收藏文献入库超 days 天自动退出（含顶刊）；
+    收藏永久保留。启动与采集时调用，返回删除数。"""
+    cutoff = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() - days * 86400))
+    ids = [r[0] for r in c.execute(
+        "SELECT id FROM papers WHERE COALESCE(fav,0)=0 "
+        "AND COALESCE(NULLIF(added_at,''),fetched_at) < ?", (cutoff,))]
+    for pid in ids:
+        c.execute("DELETE FROM papers_fts WHERE rowid=?", (pid,))
+        c.execute("DELETE FROM papers WHERE id=?", (pid,))
+    if ids:
+        c.commit()
+    return len(ids)
+
+def delete_paper(c, pid):
+    """「不感兴趣」立即删除该文献（收藏亦删——用户明确点击）。"""
+    c.execute("DELETE FROM papers_fts WHERE rowid=?", (pid,))
+    n = c.execute("DELETE FROM papers WHERE id=?", (pid,)).rowcount
+    c.commit()
+    return n
 
 def search(c, q, limit=20):
     q = (q or "").strip()

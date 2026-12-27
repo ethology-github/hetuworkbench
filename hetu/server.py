@@ -2,7 +2,7 @@
 仅标准库。脚本优先，模型可选。定位日常工作与文献管理。"""
 import csv, datetime, html, io, json, os, re, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import core, model
+from . import core, model, wiki
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
 from .tools import bibliometrics_html, knowledge_graph, bibtex, gbt7714
 from . import nsfc as nsfc_mod
@@ -53,20 +53,18 @@ button:active{transform:translateY(0)}
 aside .verse{display:none}
 #menuBtn{display:block;background:rgba(255,255,255,.2);margin-bottom:10px}}"""
 
-NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/tools", "📊 文献计量"),
-       ("/nsfc", "🏛 国自然"), ("/favorites", "⭐ 收藏夹"), ("/audio", "🎧 音频简报"), ("/settings", "⚙️ 设置")]
+NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/wiki", "🧠 文献wiki"),
+       ("/nsfc", "🏛 国自然"), ("/audio", "🎧 音频简报"), ("/settings", "⚙️ 设置")]
 
 VERSES = {
  "/": [("日知其所亡，月无忘其所能", "《论语·子张》"), ("上善若水，水善利万物而不争", "《道德经·八章》"),
        ("且夫水之积也不厚，则其负大舟也无力", "《庄子·逍遥游》")],
  "/qa": [("知之为知之，不知为不知，是知也", "《论语·为政》"), ("学而不思则罔，思而不学则殆", "《论语·为政》"),
          ("博学而笃志，切问而近思", "《论语·子张》")],
- "/tools": [("图难于其易，为大于其细", "《道德经·六十三章》"), ("合抱之木，生于毫末；九层之台，起于累土", "《道德经·六十四章》"),
+ "/wiki": [("图难于其易，为大于其细", "《道德经·六十三章》"), ("合抱之木，生于毫末；九层之台，起于累土", "《道德经·六十四章》"),
             ("其作始也简，其将毕也必巨", "《庄子·人间世》")],
  "/nsfc": [("君子务本，本立而道生", "《论语·学而》"), ("工欲善其事，必先利其器", "《论语·卫灵公》"),
            ("譬如为山，未成一篑", "《论语·子罕》")],
- "/favorites": [("少则得，多则惑", "《道德经·二十二章》"), ("温故而知新，可以为师矣", "《论语·为政》"),
-                ("藏舟于壑", "《庄子·大宗师》")],
  "/audio": [("大音希声，大象无形", "《道德经·四十一章》"), ("兴于诗，立于礼，成于乐", "《论语·泰伯》")],
  "/settings": [("工欲善其事，必先利其器", "《论语·卫灵公》"), ("名者，实之宾也", "《庄子·逍遥游》")],
 }
@@ -118,7 +116,7 @@ def paper_card(p, note=""):
         acts = (f"<div style='margin-top:8px;display:flex;gap:8px;flex-wrap:wrap'>"
                 f"<form method='post' action='/fav' style='display:inline'><input type='hidden' name='id' value='{pid}'><button class='secondary keep'>{fav}</button></form>"
                 f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='1'><button class='secondary keep'>{'👍 已感兴趣' if p.get('feedback')==1 else '👍 感兴趣'}</button></form>"
-                f"<form method='post' action='/feedback' style='display:inline'><input type='hidden' name='id' value='{pid}'><input type='hidden' name='v' value='-1'><button class='secondary keep'>{'👎 已标记' if p.get('feedback')==-1 else '👎 不相关'}</button></form>"
+                f"<form method='post' action='/dismiss' style='display:inline'><input type='hidden' name='id' value='{pid}'><button class='secondary keep' title='立即删除这篇文献'>👎 不感兴趣</button></form>"
                 f"{arxiv}</div>")
     elif arxiv:
         acts = f"<div style='margin-top:8px'>{arxiv}</div>"
@@ -157,6 +155,7 @@ def render_answer(text, rows):
     for raw in (text or "").splitlines():
         line = html.escape(raw.strip())
         line = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", line)
+        line = re.sub(r"\[([^\]]+)\]\((/wiki-page\?p=[^)]+)\)", r"<a href='\2'>\1</a>", line)
         def cite(m):
             n = int(m.group(1))
             title = html.escape(rows[n-1]["title"]) if 1 <= n <= len(rows) else ""
@@ -189,12 +188,38 @@ def ensure_summaries(c, rows, limit=30):
                 c.execute("UPDATE papers SET summary=? WHERE doi=?", (notes[i], r["doi"]))
     c.commit()
 
+def wiki_block(c):
+    """文献wiki 页上部：wiki 状态/概念页入口/重新生成 + 中部收藏列表。"""
+    wiki.maybe_generate(c)
+    s = wiki.status(c)
+    if s["generated_at"]:
+        state = (f"已生成（{html.escape(s['generated_at'])}，{html.escape(s['mode'])}，"
+                 f"概念页 {len(s['pages'])} 个，存本机 data/wiki/）；"
+                 f"距上次新增收藏 {s['new_since']} 篇，满 {wiki.REGEN_NEW} 篇自动重新编译。")
+        links = " · ".join(
+            f"<a href='/wiki-page?p={urllib.parse.quote(p['slug'])}'>{html.escape(p['name'])}（{p['count']}）</a>"
+            for p in s["pages"])
+        links = f"<p>概念页：<a href='/wiki-page?p=index'>总览</a> · {links}</p>" if links else ""
+    else:
+        state = (f"收藏满 {wiki.THRESHOLD} 篇自动编译 wiki（当前 {s['fav_count']} 篇）；"
+                 "有模型 key 用模型编译，无 key 规则聚类。")
+        links = ""
+    favs = wiki.favorites(c)
+    return ("<h2><span class='seal'>藏</span>文献wiki</h2>"
+            f"<div class='card'><b>🧠 wiki 状态</b><div class='mut'>{state}</div>{links}"
+            "<form method='post' action='/wiki-regen' style='display:inline'>"
+            "<button class='secondary'>手动重新生成</button></form></div>"
+            "<h3>⭐ 收藏文献</h3><p class='mut'>收藏永久保留，不受 10 天时效清理影响；点卡片上的收藏可取消。</p>"
+            + ("".join(paper_card(r) for r in favs)
+               or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
+
 def top_row(c):
-    cards = []
-    seen = set()
+    """顶刊雷达：全部顶刊（综合/子刊/领域顶刊）按刊展示入库数与最近标题。
+    顶刊全收、不设关键词过滤，供全面学习顶刊选题动向。"""
+    groups, seen = {}, set()
     for tier, name, issn in core.top_journals():
         key = (issn or name).upper()
-        if key in seen or tier == "领域顶刊":
+        if key in seen:
             continue
         seen.add(key)
         row = c.execute("SELECT COUNT(*) n FROM papers WHERE COALESCE(hidden,0)=0 AND (lower(journal)=lower(?) OR upper(COALESCE(issn,''))=?)",
@@ -204,9 +229,14 @@ def top_row(c):
         grey = " grey" if not row["n"] else ""
         sub = (f"{row['n']} 篇 · 最新 {html.escape(latest['date'] or '')}<br>{html.escape((latest['title'] or '')[:60] + ('…' if len(latest['title'] or '') > 60 else ''))}"
                if row["n"] and latest else "待采集")
-        cards.append(f"<a class='topcard{grey}' href='/top?j={urllib.parse.quote(name)}'>"
-                     f"<b>{html.escape(name)}</b><div class='mut'>{sub}</div></a>")
-    return "<h3>顶刊雷达</h3><div class='toprow'>" + "".join(cards) + "</div>"
+        groups.setdefault(tier, []).append(
+            f"<a class='topcard{grey}' href='/top?j={urllib.parse.quote(name)}'>"
+            f"<b>{html.escape(name)}</b><div class='mut'>{sub}</div></a>")
+    h = ("<h3>顶刊雷达</h3><p class='mut'>顶刊全收、不设关键词过滤——全面看顶刊在选什么话题讨论。"
+         "雷达求新不求量：未收藏文献 10 天后自动退出，收藏永久保留；点「不感兴趣」立即删除。</p>")
+    for tier, cards in groups.items():
+        h += f"<div class='mut'>{html.escape(tier)}</div><div class='toprow'>" + "".join(cards) + "</div>"
+    return h
 
 def split_terms(s):
     return [x.strip() for x in re.split(r"[,，、;；\n]+", s or "") if x.strip()]
@@ -299,6 +329,10 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
+        if u.path in ("/tools", "/favorites", "/fav"):
+            self.send_response(303)
+            self.send_header("Location", "/wiki" + (("?" + u.query) if u.query else ""))
+            self.end_headers(); return
         c = core.db()
         if u.path == "/":
             dirs = core.load_directions()
@@ -333,11 +367,25 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page(j, body, "/"))
         elif u.path == "/qa":
             self.send_html(page("知识库问答",
-                "<h2><span class='seal'>问</span>知识库问答</h2><p class='mut'>中文问题自动转英文关键词检索本地库，本地不足时在线补查（标注来源）；"
-                "有模型时组织带引用回答。</p>"
+                "<h2><span class='seal'>问</span>知识库问答</h2><p class='mut'>检索顺序：文献wiki → 本地文献库（收藏永久保留，未收藏 10 天自动退出）→ 在线扩大搜索；"
+                "前两层无相关或不足时才在线补充并标注来源。中文问题自动转英文关键词；有模型时组织带引用回答。</p>"
                 "<form method='post' action='/qa'><input name='q' placeholder='例如：拆坝后鱼类上溯受什么因素影响？'>"
                 "<button>提问</button></form>", "/qa"))
-        elif u.path == "/tools":
+        elif u.path == "/wiki-page":
+            name = os.path.basename(q.get("p", ["index"])[0]) or "index"
+            path = os.path.join(wiki.WIKI_DIR, name + ".md")
+            if os.path.isfile(path):
+                text = open(path, encoding="utf-8").read()
+                text = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]",
+                              lambda m: f"[{m.group(2)}](/wiki-page?p={urllib.parse.quote(m.group(1))})", text)
+                text = re.sub(r"\[\[([^\]]+)\]\]",
+                              lambda m: f"[{m.group(1)}](/wiki-page?p={urllib.parse.quote(m.group(1))})", text)
+                body = ("<p><a href='/wiki'>← 返回文献wiki</a></p><div class='card'>"
+                        + render_answer(text, []) + "</div>")
+            else:
+                body = "<p>该 wiki 页不存在，先到文献wiki页生成。</p><p><a href='/wiki'>← 返回</a></p>"
+            self.send_html(page("文献wiki", body, "/wiki"))
+        elif u.path == "/wiki":
             direction = q.get("direction", [""])[0]; year = q.get("year", [""])[0]
             journal = q.get("journal", [""])[0]; fmt = q.get("export", [""])[0]
             only_top = q.get("top", [""])[0] == "1"
@@ -390,15 +438,16 @@ class H(BaseHTTPRequestHandler):
                 from .tools import bibliometrics as _bm
                 kw_counts = _bm(rows)["keywords"][:12]
                 svg, _ = knowledge_graph(rows)
-                body = ("<h2><span class='seal'>衡</span>文献计量 · 全库总览</h2>"
+                body = (wiki_block(c)
+                        + "<h3>📊 文献计量概览</h3>"
                         f"<p>本地库共 <b>{len(rows)}</b> 篇。</p>"
                         + bars(dir_counts, "收了什么 · 方向分布",
-                               lambda k: f"/tools?direction={name_to_id.get(k,'')}")
+                               lambda k: f"/wiki?direction={name_to_id.get(k,'')}")
                         + bars(year_counts, "收了什么 · 年代分布")
                         + bars(top_counts, "谁在发 · 顶刊分布",
-                               lambda k: f"/tools?journal={urllib.parse.quote(str(k))}")
+                               lambda k: f"/wiki?journal={urllib.parse.quote(str(k))}")
                         + bars(jcount.most_common(12), "谁在发 · 全部期刊 Top 12",
-                               lambda k: f"/tools?journal={urllib.parse.quote(str(k))}")
+                               lambda k: f"/wiki?journal={urllib.parse.quote(str(k))}")
                         + bars(kw_counts, "在谈什么 · 标题关键词 Top 12")
                         + "<h3>在谈什么 · 知识图谱</h3>" + svg
                         + "<p class='mut'>连线为同一篇文献内的概念共现，线宽=共现篇数。</p>")
@@ -413,16 +462,16 @@ class H(BaseHTTPRequestHandler):
                         f"<option value='{html.escape(str(v))}' {'selected' if str(v)==cur else ''}>{html.escape(str(v))}</option>" for v in vals)
                 svg, _ = knowledge_graph(filtered)
                 body = (f"<h2><span class='seal'>衡</span>{html.escape(scope)} · 计量分析</h2>"
-                        "<p><a href='/tools'>← 返回全库总览</a></p>"
+                        "<p><a href='/wiki'>← 返回文献wiki</a></p>"
                         f"<p class='mut'>当前范围：{html.escape(scope)}，共 {len(filtered)} 篇。</p>"
-                        "<form method='get' action='/tools'>"
+                        "<form method='get' action='/wiki'>"
                         f"<input type='hidden' name='direction' value='{html.escape(direction)}'>"
                         f"<select name='year'>{opts(years, year, '全部年份')}</select>"
                         f"<select name='journal'>{opts(journals, journal, '全部期刊')}</select>"
                         f"<label><input type='checkbox' name='top' value='1' {'checked' if only_top else ''} style='width:auto'> 只看顶刊</label>"
                         "<button>筛选</button></form>"
                         "<p class='mut'>导出：" + " · ".join(
-                            "<a href='/tools?" + urllib.parse.urlencode(
+                            "<a href='/wiki?" + urllib.parse.urlencode(
                                 {k: v for k, v in [("direction", direction), ("year", year),
                                  ("journal", journal), ("top", "1" if only_top else ""), ("export", fmt)] if v})
                             + f"'>{label}</a>"
@@ -430,7 +479,7 @@ class H(BaseHTTPRequestHandler):
                         + bibliometrics_html(filtered)
                         + "<h3>知识图谱</h3>" + svg
                         + "<h3>文献列表</h3>" + "".join(paper_card(r) for r in filtered[:30]))
-            self.send_html(page("文献计量", body, "/tools"))
+            self.send_html(page("文献wiki", body, "/wiki"))
         elif u.path in ("/nsfc", "/nsfc-history"):
             tab = q.get("tab", ["projects"])[0]
             tabs = ("<p class='tabs'>"
@@ -470,13 +519,21 @@ class H(BaseHTTPRequestHandler):
                         + ("".join(project_card({**p, "end_year": None, "outputs": None}) for p in projects)
                            or "<p class='mut'>暂无，先查询或到「学科代码统计」页导入。</p>"))
             self.send_html(page("国自然", body, "/nsfc"))
-        elif u.path == "/favorites":
-            c = core.db()
-            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE fav=1 ORDER BY COALESCE(fav_at,fetched_at) DESC")]
-            body = ("<h2><span class='seal'>藏</span>收藏夹</h2><p class='mut'>你标记感兴趣的文献，点卡片上的收藏可取消。</p>"
-                    + ("".join(paper_card(r) for r in rows) or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
-            self.send_html(page("收藏夹", body, "/favorites"))
         elif u.path == "/audio":
+            feed = {}
+            try:
+                feed = json.load(open(os.path.join(core.ROOT, "config", "audio_feed.json"), encoding="utf-8"))
+            except Exception:
+                pass
+            online = ""
+            for ep in feed.get("episodes", [])[:1]:
+                exp = ep.get("expires", "")
+                alive = exp > datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+                btn = (f"<a class='btn' target='_blank' rel='noopener' href='{html.escape(ep.get('url',''), quote=True)}'>▶ 在新窗口打开收听</a>"
+                       if alive else "<span class='btn' style='background:#bbb;pointer-events:none'>▶ 本期链接已过期</span>")
+                online = (f"<div class='card'><b>🎧 {html.escape(ep.get('title',''))}</b> "
+                          f"<span class='mut'>{html.escape(ep.get('date',''))} · 在线收听链接保留至 {html.escape(exp[:10])}，过期后可读下方文字版</span><br>{btn}"
+                          f"<h3>简报文字版</h3><p>{html.escape(ep.get('summary',''))}</p></div>")
             audio_dir = os.path.join(core.ROOT, "data", "audio")
             files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
                 if os.path.isdir(audio_dir) else []
@@ -485,8 +542,9 @@ class H(BaseHTTPRequestHandler):
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
                 for f in files)
             body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
-                    "<p class='mut'>本地播放：把简报 mp3 放进工作台 data/audio/ 目录，刷新本页即可播放。</p>"
-                    + (items or "<div class='card'>暂无音频文件。把 mp3 放进 data/audio/ 后刷新本页。</div>"))
+                    "<p class='mut'>在线收听或读文字版；本地 data/audio/ 中的 mp3 可直接播放。</p>"
+                    + online
+                    + (items or "<div class='card'>暂无本地音频文件。</div>"))
             self.send_html(page("音频简报", body, "/audio"))
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
@@ -524,13 +582,15 @@ class H(BaseHTTPRequestHandler):
         if _origin and _origin not in (f"http://127.0.0.1:{_port}", f"http://localhost:{_port}"):
             self.send_error(403); return
         _u = urllib.parse.urlparse(self.path)
-        if _u.path in ("/fav", "/feedback"):
+        if _u.path in ("/fav", "/feedback", "/dismiss"):
             f = self.form(); c = core.db()
             try:
                 pid = int(f.get("id") or 0); v = int(f.get("v") or 0)
             except ValueError:
                 self.send_error(400); return
-            if _u.path == "/fav":
+            if _u.path == "/dismiss":
+                core.delete_paper(c, pid)
+            elif _u.path == "/fav":
                 c.execute("UPDATE papers SET fav=1-COALESCE(fav,0), "
                           "fav_at=CASE WHEN COALESCE(fav,0)=0 THEN ? ELSE fav_at END WHERE id=?",
                           (time.strftime("%Y-%m-%d %H:%M:%S"), pid))
@@ -541,11 +601,22 @@ class H(BaseHTTPRequestHandler):
                 new_v = 0 if cur and (cur["feedback"] or 0) == v and v != 0 else v  # 再点 toggle 回 0
                 c.execute("UPDATE papers SET feedback=? WHERE id=?", (new_v, pid))
             c.commit()
+            if _u.path == "/fav":
+                try:
+                    wiki.maybe_generate(c)  # 收藏满20/新增满5自动编译 wiki
+                except Exception:
+                    pass
             self.send_response(303); ref = self.headers.get("Referer", "/")
             self.send_header("Location", ref if ref.startswith("http://127.0.0.1") else "/"); self.end_headers()
             return
         u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
-        if u.path == "/collect":
+        if u.path == "/wiki-regen":
+            s = wiki.generate(c, force=True)
+            msg = (f"wiki 已重新生成：收藏 {s['fav_count']} 篇，概念页 {len(s['pages'])} 个（{s['mode']}）。"
+                   if s["generated_at"] else "暂无收藏，未生成。")
+            self.send_html(page("文献wiki", f"<h2>{html.escape(msg)}</h2><p><a href='/wiki'>← 返回文献wiki</a></p>", "/wiki"))
+        elif u.path == "/collect":
+            core.purge_expired(c)  # 采集前时效清理：未收藏超10天退出
             from concurrent.futures import ThreadPoolExecutor
             dirs = core.load_directions()
             _prof = core.load_profile()
@@ -554,15 +625,13 @@ class H(BaseHTTPRequestHandler):
                 dirs = dirs + [{"id": "profile", "name": "我的方向（初始化）",
                                 "queries_en": [" ".join(_en[:4])] if _en else [],
                                 "keywords": _prof["keywords"], "window_days": 180}]
-            all_kw = [k for d in dirs for k in d.get("keywords", [])]
             added, failed = 0, []
             def run(d):
                 since = time.strftime("%Y-%m-%d", time.localtime(time.time() - d.get("window_days", 180) * 86400))
                 return d["name"], collect_direction(d, since, 15)
             with ThreadPoolExecutor(max_workers=3) as ex:
                 jobs = [ex.submit(run, d) for d in dirs]
-                since30 = time.strftime("%Y-%m-%d", time.localtime(time.time() - 30 * 86400))
-                jobs.append(ex.submit(lambda: ("顶刊监控", collect_top_journals(all_kw, since30))))
+                jobs.append(ex.submit(lambda: ("顶刊雷达", collect_top_journals())))
                 for job in jobs:
                     name, (papers, errs) = job.result()
                     if errs:
@@ -602,6 +671,7 @@ class H(BaseHTTPRequestHandler):
                     f"环境要素/方法，每个概念可给同义词。逗号分隔，只输出关键词：{q}")
                 if extracted:
                     terms = [t.strip() for t in extracted.replace("，", ",").split(",") if t.strip()]
+            wiki_hits = wiki.search_wiki(terms + [q])  # 问答优先级：wiki → 本地库 → 在线扩大
             rows, counts = core.search_keywords(c, terms, 8) if terms else ([], {})
             rows = [dict(r) for r in rows]
             online_note = ""
@@ -609,12 +679,12 @@ class H(BaseHTTPRequestHandler):
             vocab = {k.lower() for d in core.load_directions() for k in d.get("keywords", [])}
             meaningful = any(t.lower() in vocab or any(w in t.lower() for w in vocab)
                              or counts.get(t, 0) > 0 for t in terms)
-            if not rows and not meaningful:
+            if not rows and not wiki_hits and not meaningful:
                 body = (f"<h2>「{html.escape(q)}」</h2><p>未检索到相关文献，问题中未识别出可检索的科研关键词。</p>"
                         "<p class='mut'>可试的英文关键词：dam removal、fish passage、ecological flow、algal bloom、"
                         "sturgeon spawning；或用中文描述研究对象与现象再问。</p>")
                 self.send_html(page("问答", body, "/qa")); return
-            if len(rows) < 3 and terms:  # 本地不足，在线补查
+            if len(rows) < 3 and not wiki_hits and terms:  # wiki 与本地均不足才在线扩大
                 try:
                     online = openalex_search(" ".join(terms[:4]), rows=8)
                     for p in online:
@@ -629,13 +699,20 @@ class H(BaseHTTPRequestHandler):
                     online_note = f"在线补查失败：{e}"
             kw_info = "、".join(f"{t}（{counts.get(t, 0)}）" for t in terms) or "无"
             body = f"<h2>「{html.escape(q)}」</h2><p class='mut'>检索关键词：{html.escape(kw_info)}。{html.escape(online_note)}</p>"
+            if wiki_hits:
+                body += "<h3>🧠 文献wiki 命中（优先）</h3>" + "".join(
+                    f"<div class='card'><b><a href='/wiki-page?p={urllib.parse.quote(name)}'>{html.escape(name)}</a></b>"
+                    + "".join(f"<div class='mut'>{html.escape(ln)}</div>" for ln in lines) + "</div>"
+                    for name, lines in wiki_hits)
             if not rows:
-                body += ("<p>未检索到相关文献。可试的英文关键词：dam removal、fish passage、"
+                body += ("<p>本地库未检索到相关文献。可试的英文关键词：dam removal、fish passage、"
                          "ecological flow、algal bloom；或先到雷达页采集、到设置页填 OpenAlex key 启用在线补查。</p>")
                 self.send_html(page("问答", body, "/qa")); return
             listing = "\n".join(f"[{i+1}] {r['title']}（{r.get('journal')}, {r.get('year')}）{(r.get('abstract') or '')[:600]}"
                                 for i, r in enumerate(rows))
-            ans, status = model.chat_status(f"问题：{q}\n\n文献：\n{listing}\n\n依据文献回答，每条论断后标 [序号]。")
+            wiki_ctx = "\n".join(ln for _, lines in wiki_hits for ln in lines)
+            ans, status = model.chat_status(
+                f"问题：{q}\n\n文献wiki摘录（优先依据，结论后保留其 DOI）：\n{wiki_ctx}\n\n文献：\n{listing}\n\n依据以上回答，每条论断后标 [序号] 或 DOI。")
             if ans:
                 n_local = len(rows) - n_online
                 body += (f"<h3>回答</h3><p class='mut'>依据 {len(rows)} 篇文献（本地 {n_local} 篇 + 在线补充 {len(rows)-n_local} 篇）。</p>"
@@ -774,7 +851,7 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     port = int(os.environ.get("HETU_PORT", "8765"))
-    core.db().close()  # 启动时初始化一次
+    _c = core.db(); core.purge_expired(_c); _c.close()  # 启动初始化+时效清理
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     except OSError:

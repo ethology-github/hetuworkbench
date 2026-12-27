@@ -1,5 +1,6 @@
 config/local.json
 data/*.db
+data/top_state.json
 data/cache/
 __pycache__/
 *.pyc
@@ -8,3 +9,5 @@ data/audio/*
 data/snapshots/*
 !data/snapshots/.gitkeep
 config/profile.json
+data/wiki/
+data/wiki_state.json
