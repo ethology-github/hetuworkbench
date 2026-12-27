@@ -129,5 +129,9 @@ def run_upgrade():
                 "msg": f"git pull 失败，本地数据未受影响。{tail}"}
     with _lock:
         _state["remote"] = ""  # 已升级，清掉提示
-    return {"ok": True, "no_git": False, "backup": backup,
-            "msg": f"升级完成，当前版本 v{local_version()}。"}
+    out = (r.stdout or "").strip()
+    if "Already up to date" in out or "Already up-to-date" in out:
+        return {"ok": True, "no_git": False, "backup": backup, "already": True,
+                "msg": f"已是最新版本 v{local_version()}，无需更新。"}
+    return {"ok": True, "no_git": False, "backup": backup, "already": False,
+            "msg": f"已更新到最新版，当前版本 v{local_version()}。"}

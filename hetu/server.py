@@ -14,22 +14,13 @@ def app_version():
         return "未知"
 
 def update_block():
-    new = update.available_version()
     remote = update.remote_version()
     latest = f"v{html.escape(remote)}" if remote else "未知"
-    h = (f"<h3 id='update'>🔄 检查更新</h3>"
-         f"<p>当前版本 <b>v{html.escape(app_version())}</b>　GitHub 最新版本 <b>{latest}</b>　"
-         "<a href='https://github.com/ethology-github/hetuworkbench' target='_blank' rel='noopener'>更新说明</a></p>")
-    if new:
-        h += ("<form method='post' action='/upgrade'>"
-              f"<button class='keep'>⬆ 立即升级到 v{html.escape(new)}</button></form>")
-    elif remote:
-        h += (f"<p><button class='keep' disabled style='opacity:.55;cursor:default'>"
-              f"已是最新版本 v{html.escape(app_version())}</button></p>")
-    else:
-        h += ("<form method='post' action='/check-update'>"
-              "<button class='keep'>🔄 检查更新</button></form>")
-    return h
+    return (f"<h3 id='update'>🔄 检查更新</h3>"
+            f"<p>当前版本 <b>v{html.escape(app_version())}</b>　GitHub 最新版本 <b>{latest}</b>　"
+            "<a href='https://github.com/ethology-github/hetuworkbench' target='_blank' rel='noopener'>更新说明</a></p>"
+            "<form method='post' action='/upgrade'>"
+            "<button class='keep'>⬆ 一键更新到最新版</button></form>")
 
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
 .layout{display:flex;min-height:100vh}
@@ -637,8 +628,9 @@ class H(BaseHTTPRequestHandler):
                 body = (f"<h2>✅ {html.escape(r['msg'])}</h2>"
                         f"<p class='mut'>本地数据已备份到 {html.escape(os.path.relpath(r['backup'], core.ROOT))}，"
                         "初始化设置、收藏与文献库已保留。</p>"
-                        "<p><b>请关闭当前工作台窗口，重新双击「启动工作台」</b>，新版本即生效。</p>"
-                        "<p><a href='/settings#update'>← 返回设置</a></p>")
+                        + ("" if r.get("already") else
+                           "<p><b>请关闭当前工作台窗口，重新双击「启动工作台」</b>，新版本即生效。</p>")
+                        + "<p><a href='/settings#update'>← 返回设置</a></p>")
             elif r["no_git"]:
                 body = (f"<h2>无法一键升级</h2><p>{html.escape(r['msg'])}</p>"
                         "<div class='card'><b>手动更新指引</b><div class='mut'>"
