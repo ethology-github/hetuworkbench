@@ -1,6 +1,6 @@
 """河图科研工作台本地服务：python3 -m hetu.server → http://127.0.0.1:8765
 仅标准库。脚本优先，模型可选。定位日常工作与文献管理。"""
-import csv, datetime, html, io, json, os, re, time, urllib.parse
+import csv, datetime, html, io, json, os, re, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import core, model, wiki
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
@@ -218,7 +218,68 @@ def wiki_block(c):
             + ("".join(paper_card(r) for r in favs)
                or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
 
-def top_row(c):
+# ---- 顶刊自动采集：打开雷达即有最新一周，打开即有新文 ----
+_top_lock = threading.Lock()
+_top_state = {"collecting": False, "last_attempt": 0.0, "last_done": 0.0, "added": 0, "errors": []}
+
+def _top_stale(c):
+    """顶刊数据为空，或上次采集（top_state 最新日期）超过 1 天 -> 需自动采集。"""
+    issns = {(i or "").upper() for _, _, i in core.top_journals() if i}
+    n = 0
+    if issns:
+        marks = ",".join("?" * len(issns))
+        n = c.execute(f"SELECT COUNT(*) n FROM papers WHERE COALESCE(hidden,0)=0 "
+                      f"AND upper(COALESCE(issn,'')) IN ({marks})", tuple(issns)).fetchone()["n"]
+    if not n:
+        return True
+    try:
+        state = json.load(open(os.path.join(core.ROOT, "data", "top_state.json"), encoding="utf-8"))
+        last = max(state.values()) if state else ""
+    except Exception:
+        last = ""
+    if not last:
+        return True
+    return last < time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+
+def _run_top_collect():
+    try:
+        papers, errors = collect_top_journals()  # 最近7天、每刊≤10篇
+        c = core.db()
+        for p in papers:
+            core.upsert(c, p)
+        c.commit(); c.close()
+        _top_state.update(added=len(papers), errors=errors[:3])
+    except Exception as e:
+        _top_state.update(errors=[str(e)])
+    finally:
+        _top_state.update(collecting=False, last_done=time.time())
+
+def maybe_auto_collect_top(c):
+    """需要时后台触发一轮顶刊采集（锁防重复）；返回是否正在采集。"""
+    if _top_state["collecting"]:
+        return True
+    # 本进程刚试过且仍为空（如网络不通）：1 小时内不反复触发，避免每次打开都打外呼
+    if time.time() - _top_state["last_attempt"] < 3600 and _top_state["last_attempt"]:
+        return False
+    try:
+        stale = _top_stale(c)
+    except Exception:
+        stale = True
+    if not stale:
+        return False
+    if not _top_lock.acquire(blocking=False):
+        return True
+    try:
+        if _top_state["collecting"]:
+            return True
+        _top_state.update(collecting=True, last_attempt=time.time())
+    finally:
+        _top_lock.release()
+    threading.Thread(target=_run_top_collect, daemon=True, name="top-auto-collect").start()
+    return True
+
+
+def top_row(c, collecting=False):
     """顶刊雷达：全部顶刊（综合/子刊/领域顶刊）按刊展示入库数与最近标题。
     顶刊全收、不设关键词过滤，供全面学习顶刊选题动向。"""
     groups, seen = {}, set()
@@ -233,7 +294,7 @@ def top_row(c):
                            (name, (issn or "").upper())).fetchone()
         grey = " grey" if not row["n"] else ""
         sub = (f"{row['n']} 篇 · 最新 {html.escape(latest['date'] or '')}<br>{html.escape((latest['title'] or '')[:60] + ('…' if len(latest['title'] or '') > 60 else ''))}"
-               if row["n"] and latest else "待采集")
+               if row["n"] and latest else ("正在采集最新一周…" if collecting else "本周暂无新文"))
         groups.setdefault(tier, []).append(
             f"<a class='topcard{grey}' href='/top?j={urllib.parse.quote(name)}'>"
             f"<b>{html.escape(name)}</b><div class='mut'>{sub}</div></a>")
@@ -352,7 +413,12 @@ class H(BaseHTTPRequestHandler):
                          "<div class='mut'>填专业与关键词，系统推荐你的个性化期刊组合并设定国自然关注范围，"
                          "采集与检索会更贴合你的方向。</div>"
                          "<p><a class='btnlink' href='/settings#init'>去初始化设置</a></p></div>")
-            body += top_row(c)
+            collecting = maybe_auto_collect_top(c)
+            if collecting:
+                body += ("<div class='card'><b>⏳ 正在采集最新一周顶刊文献…</b>"
+                         "<div class='mut'>后台采集中（最近 7 天、每刊最新 10 篇），页面将自动刷新；也可稍后手动刷新。</div></div>"
+                         "<script>setTimeout(function(){location.reload();},15000);</script>")
+            body += top_row(c, collecting=collecting)
             dicts = [dict(r) for r in rows]
             ensure_summaries(c, dicts)
             body += "".join(paper_card(r) for r in dicts) or "<p>库中暂无文献，点上方按钮采集。</p>"
@@ -857,7 +923,9 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     port = int(os.environ.get("HETU_PORT", "8765"))
-    _c = core.db(); core.purge_expired(_c); _c.close()  # 启动初始化+时效清理
+    _c = core.db(); core.purge_expired(_c)
+    maybe_auto_collect_top(_c)  # 启动即后台补采顶刊最新一周，打开雷达即有新文
+    _c.close()  # 启动初始化+时效清理
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     except OSError:
