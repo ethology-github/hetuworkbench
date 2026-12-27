@@ -10,7 +10,10 @@ from . import nsfc as nsfc_mod
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
 .layout{display:flex;min-height:100vh}
 aside{position:sticky;top:0;height:100vh;overflow-y:auto;align-self:flex-start;width:210px;flex:0 0 210px;background:linear-gradient(180deg,#2c3e50,#6b4c9a);color:#fff;padding:20px 14px;box-sizing:border-box;display:flex;flex-direction:column}
-aside .brand{font-size:20px;font-weight:700;letter-spacing:4px;margin-bottom:18px}
+aside .brandblock{margin:2px 0 16px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.18)}
+aside .brand{font-size:26px;font-weight:700;letter-spacing:6px;line-height:1.25}
+aside .brand-sub{font-size:12px;letter-spacing:3px;color:rgba(255,255,255,.88);margin-top:3px;line-height:1.4}
+aside .brand-en{font-size:10px;letter-spacing:1.2px;color:rgba(255,255,255,.62);margin-top:2px;line-height:1.4}
 aside a{display:block;color:#e9e2f5;text-decoration:none;padding:9px 12px;border-radius:8px;margin:3px 0}
 aside a.on{background:rgba(255,255,255,.2);color:#fff;font-weight:700}
 aside .verse{writing-mode:vertical-rl;margin-top:auto;align-self:center;color:rgba(255,255,255,.88);font-size:13px;letter-spacing:6px;padding-top:24px}
@@ -90,9 +93,11 @@ def page(title, body, cur="/"):
     return (f"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>{html.escape(title)} · 河图科研工作台</title><style>{CSS}</style></head><body>"
-            f"<div class='layout'><aside id='side'><div class='brand'>河图</div>"
+            f"<div class='layout'><aside id='side'><div class='brandblock'><div class='brand'>河图洛书</div>"
+            f"<div class='brand-sub'>河出图，洛出书</div>"
+            f"<div class='brand-en'>Hetu Research Workbench</div></div>"
             f"<button id='menuBtn' onclick=\"document.getElementById('side').classList.toggle('open')\">☰ 菜单</button>"
-            f"<nav>{nav}</nav><div class='mut' style='color:rgba(255,255,255,.88);font-size:12px;letter-spacing:3px;margin-top:14px'>河出图，洛出书</div>"
+            f"<nav>{nav}</nav>"
             f"<div class='verse'>{html.escape(verse)}<span style='font-size:11px;letter-spacing:2px'>·{html.escape(src)}</span></div></aside><main>{body}</main></div>"
             "<script>document.querySelectorAll('form').forEach(function(f){"
             "f.addEventListener('submit',function(e){if(e.defaultPrevented)return;"
