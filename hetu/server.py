@@ -23,6 +23,12 @@ def update_block():
     if new:
         h += ("<form method='post' action='/upgrade'>"
               f"<button class='keep'>⬆ 立即升级到 v{html.escape(new)}</button></form>")
+    elif remote:
+        h += (f"<p><button class='keep' disabled style='opacity:.55;cursor:default'>"
+              f"已是最新版本 v{html.escape(app_version())}</button></p>")
+    else:
+        h += ("<form method='post' action='/check-update'>"
+              "<button class='keep'>🔄 检查更新</button></form>")
     return h
 
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
@@ -622,7 +628,10 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Location", ref if ref.startswith("http://127.0.0.1") else "/"); self.end_headers()
             return
         u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
-        if u.path == "/upgrade":
+        if u.path == "/check-update":
+            update.check_once()  # 手动重试查询远端版本（同步，失败静默）
+            self.send_response(303); self.send_header("Location", "/settings#update"); self.end_headers()
+        elif u.path == "/upgrade":
             r = update.run_upgrade()
             if r["ok"]:
                 body = (f"<h2>✅ {html.escape(r['msg'])}</h2>"
