@@ -2,7 +2,7 @@
 仅标准库。脚本优先，模型可选。定位日常工作与文献管理。"""
 import csv, datetime, html, io, json, os, re, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import core, model, wiki, guanlan
+from . import core, model, wiki, guanlan, update
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
 from .tools import knowledge_graph, bibtex, gbt7714
 from . import nsfc as nsfc_mod
@@ -14,10 +14,26 @@ def app_version():
         return "未知"
 
 def update_block():
-    return ("<h3>🔄 检查更新</h3>"
-            f"<p>当前版本：<b>v{html.escape(app_version())}</b>。"
-            "<a href='https://github.com/ethology-github/hetuworkbench' target='_blank' rel='noopener'>查看最新版本与更新说明</a></p>"
-            "<p class='mut'>增量更新只更新代码：双击「更新工作台.command」（Windows 用「更新工作台.bat」），"
+    new = update.available_version()
+    remote = update.remote_version()
+    latest = f"<b>v{html.escape(remote)}</b>" if remote else "<b>未知（网络未通）</b>"
+    head = (f"<h3 id='update'>🔄 检查更新</h3>"
+            f"<p>当前版本：<b>v{html.escape(app_version())}</b>　"
+            f"GitHub 最新版本：{latest}。"
+            "<a href='https://github.com/ethology-github/hetuworkbench' target='_blank' rel='noopener'>查看更新说明</a></p>"
+            "<p class='mut'>是否升级由你决定，工作台不会自动升级。</p>")
+    if new:
+        head += (f"<div class='card'><b>⬆ 有新版 v{html.escape(new)} 可用</b>"
+                 "<div class='mut'>点击升级将先自动备份本地数据到 data/backup-日期/，再只更新代码；"
+                 "初始化设置、收藏与文献库全部保留。升级完成后请重启工作台。</div>"
+                 "<form method='post' action='/upgrade' style='margin-top:10px'>"
+                 "<button class='keep'>⬆ 立即升级到 v" + html.escape(new) + "</button></form></div>")
+    elif remote:
+        head += "<p class='mut'>已是最新版本（后台启动时及每 6 小时自动检查，有新版会在导航栏提示）。</p>"
+    else:
+        head += "<p class='mut'>暂时查不到 GitHub 最新版本（网络未通），稍后会自动重试；不影响使用。</p>"
+    return (head +
+            "<p class='mut'>增量更新只更新代码：也可双击「更新工作台.command」（Windows 用「更新工作台.bat」），"
             "脚本会先把本地数据备份到 data/backup-日期/，再拉取新版本。"
             "你的初始化设置（config/profile.json）、key（config/local.json）、收藏与文献库（data/）"
             "都只存本机、已被排除在仓库之外，更新永不覆盖，沉淀下来的资料不会丢。更新后重启工作台即可。</p>")
@@ -31,6 +47,8 @@ aside .brand-sub{font-size:12px;letter-spacing:3px;color:rgba(255,255,255,.88);m
 aside .brand-en{font-size:10px;letter-spacing:1.2px;color:rgba(255,255,255,.62);margin-top:2px;line-height:1.4}
 aside a{display:block;color:#e9e2f5;text-decoration:none;padding:9px 12px;border-radius:8px;margin:3px 0}
 aside a.on{background:rgba(255,255,255,.2);color:#fff;font-weight:700}
+aside a.update-badge{background:#b03a2e;color:#fff;font-weight:700;text-align:center}
+aside a.version-line{font-size:12px;line-height:1.6;color:rgba(255,255,255,.75);padding:6px 12px}
 aside .verse{writing-mode:vertical-rl;margin-top:auto;align-self:center;color:rgba(255,255,255,.88);font-size:13px;letter-spacing:6px;padding-top:24px}
 main{flex:1;max-width:980px;margin:0 auto;padding:24px 22px;box-sizing:border-box;width:100%}
 h2,h3,.brand{font-family:'Songti SC','STSong','SimSun',serif}h2{color:#3d2c4e}h2 .seal{display:inline-block;background:#b03a2e;color:#fff;border-radius:4px;
@@ -103,6 +121,13 @@ def solar_note(today=None):
 
 def page(title, body, cur="/"):
     nav = "".join(f"<a href='{u}' class='{'on' if u == cur else ''}'>{n}</a>" for u, n in NAV)
+    _new = update.available_version()
+    _remote = update.remote_version()
+    _latest = f"v{html.escape(_remote)}" if _remote else "未知（网络未通）"
+    nav += (f"<a href='/settings#update' class='version-line'>当前版本 v{html.escape(app_version())}"
+            f"<br>GitHub 最新版本 {_latest}</a>")
+    if _new:
+        nav += f"<a href='/settings#update' class='update-badge'>⬆ 有新版 v{html.escape(_new)}</a>"
     vs = VERSES.get(cur, VERSES["/"])
     verse, src = vs[datetime.date.today().toordinal() % len(vs)]
     return (f"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
@@ -630,7 +655,33 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Location", ref if ref.startswith("http://127.0.0.1") else "/"); self.end_headers()
             return
         u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
-        if u.path == "/guanlan-generate":
+        if u.path == "/upgrade":
+            r = update.run_upgrade()
+            if r["ok"]:
+                body = (f"<h2>✅ {html.escape(r['msg'])}</h2>"
+                        f"<p class='mut'>本地数据已备份到 {html.escape(os.path.relpath(r['backup'], core.ROOT))}，"
+                        "初始化设置、收藏与文献库已保留。</p>"
+                        "<p><b>请关闭当前工作台窗口，重新双击「启动工作台」</b>，新版本即生效。</p>"
+                        "<p><a href='/settings#update'>← 返回设置</a></p>")
+            elif r["no_git"]:
+                body = (f"<h2>无法一键升级</h2><p>{html.escape(r['msg'])}</p>"
+                        "<div class='card'><b>手动更新指引</b><div class='mut'>"
+                        "1. 先把 config/local.json、config/profile.json 与整个 data/ 文件夹拷到别处备份；<br>"
+                        "2. 到 GitHub 仓库页下载最新版 ZIP，解压到新文件夹；<br>"
+                        "3. 把备份的 config/local.json、config/profile.json、data/ 拷回新文件夹对应位置；<br>"
+                        "4. 双击新文件夹里的「启动工作台」即可，设置与收藏都在。"
+                        "装有 git 时也可在仓库目录运行 git pull --ff-only。</div></div>"
+                        "<p><a href='/settings#update'>← 返回设置</a></p>")
+            else:
+                body = (f"<h2>❌ 升级未完成</h2><p>{html.escape(r['msg'])}</p>"
+                        + (f"<p class='mut'>备份在 {html.escape(os.path.relpath(r['backup'], core.ROOT))}。</p>" if r["backup"] else "")
+                        + "<div class='card'><b>回退说明</b><div class='mut'>"
+                          "本地数据未受影响，工作台可继续使用。常见原因：网络不通，或本地改过代码文件导致冲突。"
+                          "如需恢复数据，把备份目录里的文件拷回原位置即可；代码冲突可先运行 git stash 再重试，"
+                          "或双击「更新工作台.command/.bat」脚本更新。</div></div>"
+                          "<p><a href='/settings#update'>← 返回设置</a></p>")
+            self.send_html(page("升级", body, "/settings"))
+        elif u.path == "/guanlan-generate":
             data = guanlan.generate(c)
             if data.get("scenes"):
                 self.send_response(303); self.send_header("Location", "/audio"); self.end_headers()
@@ -882,6 +933,7 @@ def main():
     port = int(os.environ.get("HETU_PORT", "8765"))
     _c = core.db(); core.purge_expired(_c)
     maybe_auto_collect_top(_c)  # 启动即后台补采顶刊最新一周，打开雷达即有新文
+    update.start_background()  # 启动查一次新版，之后每 6 小时；失败静默
     _c.close()  # 启动初始化+时效清理
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", port), H)
