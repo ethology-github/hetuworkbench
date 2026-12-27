@@ -1,4 +1,4 @@
-# 河图科研工作台 Hetu Research Workbench
+# 科研工作台（河图洛书） Hetu Research Workbench
 
 本地运行、脚本优先的流域生态科研工作台，为缺少 token 的科研人员而做。
 
