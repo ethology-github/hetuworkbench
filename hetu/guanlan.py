@@ -1,6 +1,6 @@
 """观澜知新本地生成：按用户兴趣从本周顶刊选文，Agnes 生成分幕脚本，
 失败/无 key 规则降级。结果存 data/guanlan/latest.json（本地，不进仓库）。
-动画与朗读全在浏览器编程实现（Canvas + speechSynthesis），零外链零插件。"""
+无声动画与字幕全在浏览器编程实现（Canvas），零外链零插件。"""
 import json, os, re, time
 from . import core, model
 
@@ -144,7 +144,6 @@ PLAYER = r"""
   <button id='gl-play' type='button'>▶ 播放简报</button>
   <button id='gl-prev' type='button'>上一幕</button>
   <button id='gl-next' type='button'>下一幕</button>
-  <label style='margin:0'><input type='checkbox' id='gl-voice' checked style='width:auto'> 语音朗读</label>
   <span class='mut' id='gl-status'></span>
  </div>
  <canvas id='gl-canvas' width='880' height='360' style='width:100%;border-radius:10px;margin-top:10px;background:linear-gradient(#eaf3f8,#f7f2e7)'></canvas>
@@ -203,29 +202,23 @@ function draw(){
   }
   requestAnimationFrame(draw);
 }
-function speak(){
+var timer=null;
+function advance(){
   if(!playing)return;
   var s=scenes[idx]; show();
-  if(!document.getElementById('gl-voice').checked||!('speechSynthesis' in window)){
-    st.textContent='字幕模式（无语音）'; setTimeout(function(){if(playing)next()},7000); return;
-  }
-  speechSynthesis.cancel();
-  var u=new SpeechSynthesisUtterance(s.title+'。'+s.narration);
-  u.lang='zh-CN'; u.rate=1.02;
-  var vs=speechSynthesis.getVoices().filter(function(v){return /zh|Chinese/i.test(v.lang+v.name)});
-  if(vs.length)u.voice=vs[0];
-  u.onend=function(){if(playing)next()};
-  u.onerror=function(){st.textContent='语音不可用，字幕继续';setTimeout(function(){if(playing)next()},7000)};
-  st.textContent='朗读中…'; speechSynthesis.speak(u);
+  var chars=((s.title||'')+(s.narration||'')).length;
+  var ms=Math.max(5000,Math.min(20000,chars*220));
+  st.textContent='无声动画 · 字幕推进中';
+  clearTimeout(timer); timer=setTimeout(function(){if(playing)next()},ms);
 }
-function next(){if(idx<scenes.length-1){idx++;speak()}else{playing=false;playBtn.textContent='▶ 播放简报';st.textContent='本期结束'}}
+function next(){if(idx<scenes.length-1){idx++;advance()}else{playing=false;playBtn.textContent='▶ 播放简报';st.textContent='本期结束'}}
 playBtn.onclick=function(){
-  if(playing){playing=false;if('speechSynthesis' in window)speechSynthesis.cancel();
+  if(playing){playing=false;clearTimeout(timer);
     playBtn.textContent='▶ 继续播放';st.textContent='已暂停';return}
-  playing=true;playBtn.textContent='⏸ 暂停';speak();
+  playing=true;playBtn.textContent='⏸ 暂停';advance();
 };
-document.getElementById('gl-next').onclick=function(){if(idx<scenes.length-1){idx++;playing?speak():show()}};
-document.getElementById('gl-prev').onclick=function(){if(idx>0){idx--;playing?speak():show()}};
+document.getElementById('gl-next').onclick=function(){if(idx<scenes.length-1){idx++;playing?advance():show()}};
+document.getElementById('gl-prev').onclick=function(){if(idx>0){idx--;playing?advance():show()}};
 show(); draw();
 })();
 </script>

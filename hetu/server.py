@@ -617,7 +617,7 @@ class H(BaseHTTPRequestHandler):
                    "<button>🎬 生成本周简报</button></form>"
                    "<p class='mut'>按你的收藏/兴趣反馈/初始化专业，从本周顶刊新文中选文；"
                    "填了 Agnes key 由模型分析话题并写分幕脚本，没填或失败自动规则版。"
-                   "动画与朗读全在本地浏览器编程实现，不生成视频、不耗大 token。</p></div>")
+                   "无声动画与字幕全在本地浏览器编程实现，不生成视频、不耗大 token。</p></div>")
             player = ""
             if latest and latest.get("scenes"):
                 text = "".join(
