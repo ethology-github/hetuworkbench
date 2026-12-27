@@ -565,14 +565,14 @@ class H(BaseHTTPRequestHandler):
             else:
                 self.send_html(page("未找到", "<h2>音频不存在</h2>"), 404)
         elif u.path == "/settings":
-            cfg = core.load_local()
             self.send_html(page("设置",
                 "<h2><span class='seal'>图</span>设置</h2><p class='mut'>填 key 后问题与摘要发模型接口，不填不发。</p>"
                 "<form method='post' action='/settings'>"
-                "<label>模型 API Key</label><input type='password' name='model_key' placeholder='已保存则留空'>"
-                f"<label>接口地址</label><input name='model_base' value='{html.escape(cfg.get('model_base') or model.DEFAULT_BASE)}'>"
-                f"<label>模型名</label><input name='model_name' value='{html.escape(cfg.get('model_name') or model.DEFAULT_MODEL)}'>"
-                "<label>OpenAlex Key（可选）</label>"
+                "<label>模型 API Key（用 Agnes 免费大模型，"
+                "<a href='https://agnes-ai.cn' target='_blank' rel='noopener'>点此申请</a>）</label>"
+                "<input type='password' name='model_key' placeholder='已保存则留空'>"
+                "<label>OpenAlex Key（可选，免费，"
+                "<a href='https://openalex.org' target='_blank' rel='noopener'>点此申请</a>）</label>"
                 "<input type='password' name='openalex_key' placeholder='已保存则留空'>"
                 "<button>保存</button></form>" + init_block() + update_block()
                 + "<h3>免责声明</h3><p class='mut'>本工作台供个人学习、研究、教学使用与修改，不得商用；"
@@ -889,8 +889,8 @@ class H(BaseHTTPRequestHandler):
             path = os.path.join(core.ROOT, "config", "local.json")
             old = core.load_local()
             cfg = {"model_key": f.get("model_key") or old.get("model_key", ""),
-                   "model_base": f.get("model_base") or model.DEFAULT_BASE,
-                   "model_name": f.get("model_name") or model.DEFAULT_MODEL,
+                   "model_base": f.get("model_base") or old.get("model_base") or model.DEFAULT_BASE,
+                   "model_name": f.get("model_name") or old.get("model_name") or model.DEFAULT_MODEL,
                    "openalex_key": f.get("openalex_key") or old.get("openalex_key", "")}
             json.dump(cfg, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
             self.send_html(page("设置", "<h2>已保存</h2><p><a href='/'>← 返回首页</a></p>", "/settings"))
