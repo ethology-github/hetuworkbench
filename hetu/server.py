@@ -54,7 +54,7 @@ aside .verse{display:none}
 #menuBtn{display:block;background:rgba(255,255,255,.2);margin-bottom:10px}}"""
 
 NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/wiki", "🧠 文献wiki"),
-       ("/nsfc", "🏛 国自然"), ("/audio", "🎧 音频简报"), ("/settings", "⚙️ 设置")]
+       ("/nsfc", "🏛 国自然"), ("/audio", "🌊 观澜知新"), ("/settings", "⚙️ 设置")]
 
 VERSES = {
  "/": [("日知其所亡，月无忘其所能", "《论语·子张》"), ("上善若水，水善利万物而不争", "《道德经·八章》"),
@@ -541,11 +541,11 @@ class H(BaseHTTPRequestHandler):
                 f"<div class='card'><b>🎧 {html.escape(f)}</b><br>"
                 f"<audio controls style='width:100%;margin-top:8px' src='/audio-file?f={urllib.parse.quote(f)}'></audio></div>"
                 for f in files)
-            body = ("<h2><span class='seal'>声</span>每周文献音频简报</h2>"
-                    "<p class='mut'>在线收听或读文字版；本地 data/audio/ 中的 mp3 可直接播放。</p>"
+            body = ("<h2><span class='seal'>澜</span>观澜知新 · 本周顶刊动画简报</h2>"
+                    "<p class='mut'>观水有术，必观其澜——温故而知新。每周一期，总结本周最新更新里最值得关注的内容，优先顶刊；在线收听或读文字版，本地 data/audio/ 中的 mp3 可直接播放。</p>"
                     + online
                     + (items or "<div class='card'>暂无本地音频文件。</div>"))
-            self.send_html(page("音频简报", body, "/audio"))
+            self.send_html(page("观澜知新 · 本周顶刊动画简报", body, "/audio"))
         elif u.path == "/audio-file":
             name = os.path.basename(q.get("f", [""])[0])
             path = os.path.join(core.ROOT, "data", "audio", name)
