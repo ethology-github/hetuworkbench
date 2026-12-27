@@ -545,7 +545,7 @@ class H(BaseHTTPRequestHandler):
                     + "</p>" for i, s in enumerate(latest["scenes"]))
                 player = (f"<div class='card'><b>🌊 {html.escape(latest.get('topic','本周顶刊动向'))}</b> "
                           f"<span class='mut'>{html.escape(latest.get('generated_at',''))} · "
-                          f"{html.escape(latest.get('mode',''))} · 候选 {latest.get('candidates',0)} 篇"
+                          f"{html.escape(latest.get('mode',''))} · {html.escape(latest.get('audio_note',''))} · 候选 {latest.get('candidates',0)} 篇"
                           f"（顶刊 {latest.get('top_count',0)}）</span></div>"
                           + guanlan.player_html(latest)
                           + f"<div class='card'><h3>简报文字版</h3>{text}</div>")
@@ -553,9 +553,10 @@ class H(BaseHTTPRequestHandler):
                     "<p class='mut'>观水有术，必观其澜——温故而知新</p>"
                     + gen + player + online + items)
             self.send_html(page("观澜知新 · 本周顶刊动画简报", body, "/audio"))
-        elif u.path == "/audio-file":
+        elif u.path in ("/audio-file", "/guanlan-audio"):
             name = os.path.basename(q.get("f", [""])[0])
-            path = os.path.join(core.ROOT, "data", "audio", name)
+            path = os.path.join(core.ROOT, "data",
+                                "audio" if u.path == "/audio-file" else "guanlan/audio", name)
             if name.endswith(".mp3") and os.path.isfile(path):
                 data = open(path, "rb").read()
                 self.send_response(200)

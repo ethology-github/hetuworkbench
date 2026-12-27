@@ -10,3 +10,6 @@ data/snapshots/*
 !data/snapshots/.gitkeep
 __pycache__/
 *.pyc
+
+# 观澜知新本地生成（含逐幕配音 mp3）
+data/guanlan/
