@@ -14,8 +14,8 @@
 
 ## 快速开始
 
-1. 需要 Python 3.9+，且 SQLite ≥ 3.34 并带 FTS5 trigram（主流系统自带 Python 一般满足）。
-2. Windows 双击 `启动工作台.bat`，Mac 双击 `启动工作台.command`；或命令行 `python3 -m hetu.server`。
+1. 需要 Python 3.9+，且 SQLite 支持 FTS5 trigram。启动脚本会自动探测（优先 3.12/3.11/3.10/3.9），不依赖裸 `python3`；macOS 自带 python3 往往不满足，没探测到时按脚本提示装 Python 3.12。
+2. Windows 双击 `启动工作台.bat`，Mac 双击 `启动工作台.command`。
 3. 浏览器打开 http://127.0.0.1:8765 ，点「立即采集今日文献」。
 4. 可选：在「设置」页填 Agnes 免费模型 key（agnes-ai.cn 注册，只填 key、接口与模型保持默认），获得智能要点与带引用问答；不填也能用。
 
