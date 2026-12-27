@@ -16,27 +16,14 @@ def app_version():
 def update_block():
     new = update.available_version()
     remote = update.remote_version()
-    latest = f"<b>v{html.escape(remote)}</b>" if remote else "<b>未知（网络未通）</b>"
-    head = (f"<h3 id='update'>🔄 检查更新</h3>"
-            f"<p>当前版本：<b>v{html.escape(app_version())}</b>　"
-            f"GitHub 最新版本：{latest}。"
-            "<a href='https://github.com/ethology-github/hetuworkbench' target='_blank' rel='noopener'>查看更新说明</a></p>"
-            "<p class='mut'>是否升级由你决定，工作台不会自动升级。</p>")
+    latest = f"v{html.escape(remote)}" if remote else "未知"
+    h = (f"<h3 id='update'>🔄 检查更新</h3>"
+         f"<p>当前版本 <b>v{html.escape(app_version())}</b>　GitHub 最新版本 <b>{latest}</b>　"
+         "<a href='https://github.com/ethology-github/hetuworkbench' target='_blank' rel='noopener'>更新说明</a></p>")
     if new:
-        head += (f"<div class='card'><b>⬆ 有新版 v{html.escape(new)} 可用</b>"
-                 "<div class='mut'>点击升级将先自动备份本地数据到 data/backup-日期/，再只更新代码；"
-                 "初始化设置、收藏与文献库全部保留。升级完成后请重启工作台。</div>"
-                 "<form method='post' action='/upgrade' style='margin-top:10px'>"
-                 "<button class='keep'>⬆ 立即升级到 v" + html.escape(new) + "</button></form></div>")
-    elif remote:
-        head += "<p class='mut'>已是最新版本（后台启动时及每 6 小时自动检查，有新版会在导航栏提示）。</p>"
-    else:
-        head += "<p class='mut'>暂时查不到 GitHub 最新版本（网络未通），稍后会自动重试；不影响使用。</p>"
-    return (head +
-            "<p class='mut'>增量更新只更新代码：也可双击「更新工作台.command」（Windows 用「更新工作台.bat」），"
-            "脚本会先把本地数据备份到 data/backup-日期/，再拉取新版本。"
-            "你的初始化设置（config/profile.json）、key（config/local.json）、收藏与文献库（data/）"
-            "都只存本机、已被排除在仓库之外，更新永不覆盖，沉淀下来的资料不会丢。更新后重启工作台即可。</p>")
+        h += ("<form method='post' action='/upgrade'>"
+              f"<button class='keep'>⬆ 立即升级到 v{html.escape(new)}</button></form>")
+    return h
 
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
 .layout{display:flex;min-height:100vh}
@@ -122,10 +109,6 @@ def solar_note(today=None):
 def page(title, body, cur="/"):
     nav = "".join(f"<a href='{u}' class='{'on' if u == cur else ''}'>{n}</a>" for u, n in NAV)
     _new = update.available_version()
-    _remote = update.remote_version()
-    _latest = f"v{html.escape(_remote)}" if _remote else "未知（网络未通）"
-    nav += (f"<a href='/settings#update' class='version-line'>当前版本 v{html.escape(app_version())}"
-            f"<br>GitHub 最新版本 {_latest}</a>")
     if _new:
         nav += f"<a href='/settings#update' class='update-badge'>⬆ 有新版 v{html.escape(_new)}</a>"
     vs = VERSES.get(cur, VERSES["/"])
@@ -238,23 +221,20 @@ def wiki_block(c):
     wiki.maybe_generate(c)
     s = wiki.status(c)
     if s["generated_at"]:
-        state = (f"已生成（{html.escape(s['generated_at'])}，{html.escape(s['mode'])}，"
-                 f"概念页 {len(s['pages'])} 个，存本机 data/wiki/）；"
-                 f"距上次新增收藏 {s['new_since']} 篇，满 {wiki.REGEN_NEW} 篇自动重新编译。")
+        state = f"{html.escape(s['generated_at'])} 生成 · 概念页 {len(s['pages'])} 个"
         links = " · ".join(
             f"<a href='/wiki-page?p={urllib.parse.quote(p['slug'])}'>{html.escape(p['name'])}（{p['count']}）</a>"
             for p in s["pages"])
         links = f"<p>概念页：<a href='/wiki-page?p=index'>总览</a> · {links}</p>" if links else ""
     else:
-        state = (f"收藏满 {wiki.THRESHOLD} 篇自动编译 wiki（当前 {s['fav_count']} 篇）；"
-                 "有模型 key 用模型编译，无 key 规则聚类。")
+        state = f"收藏 {s['fav_count']}/{wiki.THRESHOLD} 篇"
         links = ""
     favs = wiki.favorites(c)
     return ("<h2><span class='seal'>藏</span>文献wiki</h2>"
             f"<div class='card'><b>🧠 wiki 状态</b><div class='mut'>{state}</div>{links}"
             "<form method='post' action='/wiki-regen' style='display:inline'>"
             "<button class='secondary'>手动重新生成</button></form></div>"
-            "<h3>⭐ 收藏文献</h3><p class='mut'>收藏永久保留，不受 10 天时效清理影响；点卡片上的收藏可取消。</p>"
+            "<h3>⭐ 收藏文献</h3>"
             + ("".join(paper_card(r) for r in favs)
                or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
 
@@ -338,8 +318,7 @@ def top_row(c, collecting=False):
         groups.setdefault(tier, []).append(
             f"<a class='topcard{grey}' href='/top?j={urllib.parse.quote(name)}'>"
             f"<b>{html.escape(name)}</b><div class='mut'>{sub}</div></a>")
-    h = ("<h3>顶刊雷达</h3><p class='mut'>顶刊全收、不设关键词过滤——全面看顶刊在选什么话题讨论。"
-         "雷达求新不求量：未收藏文献 10 天后自动退出，收藏永久保留；点「不感兴趣」立即删除。</p>")
+    h = "<h3>顶刊雷达</h3>"
     for tier, cards in groups.items():
         h += f"<div class='mut'>{html.escape(tier)}</div><div class='toprow'>" + "".join(cards) + "</div>"
     return h
@@ -357,11 +336,7 @@ def init_block(profile=None, recs=None, msg=""):
         if (issn or name).upper() in seen:
             continue
         seen.add((issn or name).upper()); top_names.append(name)
-    h = ("<h3 id='init'>🧭 项目初始化设置</h3>"
-         "<p class='mut'>填你的专业/研究领域与关键词，系统推荐个性化期刊组合；"
-         "顶刊白名单为全员共有、始终收录，个性化期刊保存后并入你的收录白名单。"
-         "专业与关键词只存本机 config/profile.json，不外发；仅当你勾选「用模型推荐」且已填模型 key 时，"
-         "才会把专业、关键词与候选期刊名发送给模型接口（默认 api.agnes-ai.cn），不勾选则纯本地规则匹配。</p>")
+    h = "<h3 id='init'>🧭 项目初始化设置</h3>"
     if msg:
         h += f"<div class='card'>{html.escape(msg)}</div>"
     h += ("<form method='post' action='/profile-recommend'>"
@@ -369,9 +344,9 @@ def init_block(profile=None, recs=None, msg=""):
           f"<label>关键词（中英文，逗号分隔）</label><input name='keywords' value='{html.escape(', '.join(profile.get('keywords', [])))}' placeholder='例如：sturgeon, fish passage, 中华鲟'>"
           f"<label>国自然关注范围关键词（逗号分隔，申报文献包/项目检索默认带入）</label>"
           f"<input name='nsfc_keywords' value='{html.escape(', '.join(profile.get('nsfc_keywords', [])))}' placeholder='例如：dam removal fish habitat, 黑水河'>"
-          "<label><input type='checkbox' name='use_model' value='1' style='width:auto'> 用模型推荐（需已填模型 key，失败自动降级规则匹配）</label><br>"
+          "<label><input type='checkbox' name='use_model' value='1' style='width:auto'> 用模型推荐</label><br>"
           "<button class='secondary'>生成推荐期刊</button></form>")
-    h += ("<div class='card'><b>顶刊白名单（共有必选，始终收录）</b><div class='mut'>"
+    h += ("<div class='card'><b>顶刊白名单</b><div class='mut'>"
           + "、".join(html.escape(n) for n in top_names) + "</div></div>")
     # 推荐/已保存的勾选区
     rows = {}
@@ -444,19 +419,15 @@ class H(BaseHTTPRequestHandler):
             dirs = core.load_directions()
             total = c.execute("SELECT COUNT(*) n FROM papers WHERE COALESCE(hidden,0)=0").fetchone()["n"]
             rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 30").fetchall()
-            body = (f"<h2><span class='seal'>雷</span>文献雷达日报 · {time.strftime('%Y-%m-%d')} · {solar_note()}</h2><p class='mut'>本地库共 {total} 篇。"
-                    f"方向：{'、'.join(d['name'] for d in dirs)}（每个方向回看不同天数，冷门方向回看更久）</p>"
+            body = (f"<h2><span class='seal'>雷</span>文献雷达 · {time.strftime('%Y-%m-%d')} · {solar_note()}</h2>"
                     f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
 )
             if not core.profile_exists():
-                body += ("<div class='card'><b>🧭 首次使用？先做项目初始化</b>"
-                         "<div class='mut'>填专业与关键词，系统推荐你的个性化期刊组合并设定国自然关注范围，"
-                         "采集与检索会更贴合你的方向。</div>"
-                         "<p><a class='btnlink' href='/settings#init'>去初始化设置</a></p></div>")
+                body += ("<div class='card'><b>🧭 先做项目初始化</b> "
+                         "<a class='btnlink' href='/settings#init'>去设置</a></div>")
             collecting = maybe_auto_collect_top(c)
             if collecting:
-                body += ("<div class='card'><b>⏳ 正在采集最新一周顶刊文献…</b>"
-                         "<div class='mut'>后台采集中（最近 7 天、每刊最新 10 篇），页面将自动刷新；也可稍后手动刷新。</div></div>"
+                body += ("<div class='card'><b>⏳ 正在采集最新一周顶刊文献…</b></div>"
                          "<script>setTimeout(function(){location.reload();},15000);</script>")
             body += top_row(c, collecting=collecting)
             dicts = [dict(r) for r in rows]
@@ -472,14 +443,13 @@ class H(BaseHTTPRequestHandler):
                 or (r["issn"] or "").upper() in issns][:50]
             ensure_summaries(c, rows)
             body = (f"<h2><span class='seal'>雷</span>{html.escape(j)} · 顶刊文献</h2>"
-                    f"<p class='mut'>本库收录 {len(rows)} 篇，按日期排序。</p>"
+                    f"<p class='mut'>{len(rows)} 篇</p>"
                     + ("".join(paper_card(r) for r in rows) or "<p>暂无收录，采集后自动更新。</p>")
                     + "<p><a href='/'>← 返回雷达</a></p>")
             self.send_html(page(j, body, "/"))
         elif u.path == "/qa":
             self.send_html(page("知识库问答",
-                "<h2><span class='seal'>问</span>知识库问答</h2><p class='mut'>检索顺序：文献wiki → 本地文献库（收藏永久保留，未收藏 10 天自动退出）→ 在线扩大搜索；"
-                "前两层无相关或不足时才在线补充并标注来源。中文问题自动转英文关键词；有模型时组织带引用回答。</p>"
+                "<h2><span class='seal'>问</span>知识库问答</h2>"
                 "<form method='post' action='/qa'><input name='q' placeholder='例如：拆坝后鱼类上溯受什么因素影响？'>"
                 "<button>提问</button></form>", "/qa"))
         elif u.path == "/wiki-page":
@@ -502,8 +472,7 @@ class H(BaseHTTPRequestHandler):
             svg, _ = knowledge_graph(favs or rows)
             body = (wiki_block(c)
                     + "<h3>🕸 知识图谱</h3>"
-                    + "<p class='mut'>流域 → 压力因子 → 生态响应 → 研究方法；连线为同一篇文献内的概念共现，线宽=共现篇数"
-                    + ("（基于收藏文献）。</p>" if favs else "（暂无收藏，先按本地库绘制；收藏后图谱聚焦你的知识体系）。</p>")
+                    + "<p class='mut'>流域 → 压力因子 → 生态响应 → 研究方法</p>"
                     + f"<div class='card'>{svg}</div>")
             self.send_html(page("文献wiki", body, "/wiki"))
         elif u.path in ("/nsfc", "/nsfc-history"):
@@ -514,7 +483,7 @@ class H(BaseHTTPRequestHandler):
                     f"<a href='/nsfc?tab=stats' class='{'on' if tab=='stats' else ''}'>学科代码统计</a></p>")
             if tab == "package":
                 body = ("<h2><span class='seal'>策</span>国自然 · 申报文献包</h2>" + tabs
-                        + "<p class='mut'>输入方向关键词（英文效果最佳），生成近 5 年文献清单、热点素材与引用导出，写立项依据用。</p>"
+                        + ""
                           "<form method='post' action='/nsfc-package'><input name='q' value='"
                           + html.escape(", ".join(core.load_profile().get("nsfc_keywords", [])))
                           + "' placeholder='例如：dam removal fish habitat restoration（留空用初始化的国自然关键词）'>"
@@ -528,15 +497,13 @@ class H(BaseHTTPRequestHandler):
                 body = ("<h2><span class='seal'>策</span>国自然 · 学科代码统计</h2>" + tabs + links
                         + f"<div class='card'><b>本地项目库：{st['total']} 项</b><div>按批准年度：{years}</div>"
                           f"<div>按学科代码（新版二级口径，旧代码已映射）：{codes}</div>"
-                          "<div class='mut'>注：在线查询的项目不含申请代码，代码统计只覆盖手工导入且填了代码的项目。</div></div>"
-                        + "<h3>导入项目清单</h3><p class='mut'>粘贴 CSV/TSV，列序：批准号,项目名称,负责人,依托单位,学科代码,批准年度,金额(万),项目类型,摘要</p>"
+                          "</div>"
+                        + "<h3>导入项目清单</h3><p class='mut'>CSV 列序：批准号,项目名称,负责人,依托单位,学科代码,批准年度,金额(万),项目类型,摘要</p>"
                           "<form method='post' action='/nsfc-import'><textarea name='data' rows='6'></textarea><button>导入</button></form>")
             else:
                 projects = nsfc_mod.list_projects(q.get("q", [""])[0])
                 body = ("<h2><span class='seal'>策</span>国自然 · 项目与成果</h2>" + tabs
-                        + "<p class='mut'>输入关键词查项目，或输入 8 位批准号精确查；展开项目即列出其产出的成果论文。"
-                          "数据经 OpenAlex awards（溯源基金委大数据平台 nsfc_kd），需在设置页填免费 OpenAlex key"
-                          "（在 openalex.org 用邮箱注册或 ORCID 登录获取）。</p>"
+                        + "<p class='mut'>关键词或 8 位批准号查询（需 OpenAlex key）</p>"
                           "<form method='post' action='/nsfc-search'><input name='q' value='"
                           + html.escape((core.load_profile().get("nsfc_keywords") or [""])[0])
                           + "' placeholder='例如：黑水河 / 水华 / 51709225（留空用初始化关键词）'>"
@@ -558,7 +525,7 @@ class H(BaseHTTPRequestHandler):
                 btn = (f"<a class='btn' target='_blank' rel='noopener' href='{html.escape(ep.get('url',''), quote=True)}'>▶ 在新窗口打开收听</a>"
                        if alive else "<span class='btn' style='background:#bbb;pointer-events:none'>▶ 本期链接已过期</span>")
                 online = (f"<div class='card'><b>🎧 {html.escape(ep.get('title',''))}</b> "
-                          f"<span class='mut'>{html.escape(ep.get('date',''))} · 在线收听链接保留至 {html.escape(exp[:10])}，过期后可读下方文字版</span><br>{btn}"
+                          f"<span class='mut'>{html.escape(ep.get('date',''))}</span><br>{btn}"
                           f"<h3>简报文字版</h3><p>{html.escape(ep.get('summary',''))}</p></div>")
             audio_dir = os.path.join(core.ROOT, "data", "audio")
             files = sorted([f for f in os.listdir(audio_dir) if f.endswith(".mp3")], reverse=True) \
@@ -570,9 +537,7 @@ class H(BaseHTTPRequestHandler):
             latest = guanlan.load_latest()
             gen = ("<div class='card'><form method='post' action='/guanlan-generate'>"
                    "<button>🎬 生成本周简报</button></form>"
-                   "<p class='mut'>按你的收藏/兴趣反馈/初始化专业，从本周顶刊新文中选文；"
-                   "填了 Agnes key 由模型分析话题并写分幕脚本，没填或失败自动规则版。"
-                   "无声动画与字幕全在本地浏览器编程实现，不生成视频、不耗大 token。</p></div>")
+                   "</div>")
             player = ""
             if latest and latest.get("scenes"):
                 text = "".join(
@@ -588,7 +553,7 @@ class H(BaseHTTPRequestHandler):
                           + guanlan.player_html(latest)
                           + f"<div class='card'><h3>简报文字版</h3>{text}</div>")
             body = ("<h2><span class='seal'>澜</span>观澜知新 · 本周顶刊动画简报</h2>"
-                    "<p class='mut'>观水有术，必观其澜——温故而知新。每周一期，按你最关注的话题生成，优先顶刊。</p>"
+                    "<p class='mut'>观水有术，必观其澜——温故而知新</p>"
                     + gen + player + online + items)
             self.send_html(page("观澜知新 · 本周顶刊动画简报", body, "/audio"))
         elif u.path == "/audio-file":
@@ -605,14 +570,12 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/settings":
             cfg = core.load_local()
             self.send_html(page("设置",
-                "<h2><span class='seal'>图</span>设置</h2><p class='mut'>key 只存本机 config/local.json，不上传。默认 Agnes 免费模型"
-                "（agnes-ai.cn 注册获取 key），只填 key、其余保持默认即可；也可填任意 OpenAI 兼容接口。"
-                "不填 key 工作台照常运行，只是没有智能摘要与问答组织。key 输入框为密码框，留空保存不清除已有 key。""填了 key 后，问答与中文要点会把问题文本、文献题目与摘要发送给 api.agnes-ai.cn（或你改的接口地址）；不填 key 不发送任何内容。</p>"
+                "<h2><span class='seal'>图</span>设置</h2><p class='mut'>填 key 后问题与摘要发模型接口，不填不发。</p>"
                 "<form method='post' action='/settings'>"
                 "<label>模型 API Key</label><input type='password' name='model_key' placeholder='已保存则留空'>"
                 f"<label>接口地址</label><input name='model_base' value='{html.escape(cfg.get('model_base') or model.DEFAULT_BASE)}'>"
                 f"<label>模型名</label><input name='model_name' value='{html.escape(cfg.get('model_name') or model.DEFAULT_MODEL)}'>"
-                "<label>OpenAlex Key（可选，在 openalex.org 用邮箱注册或 ORCID 登录获取）</label>"
+                "<label>OpenAlex Key（可选）</label>"
                 "<input type='password' name='openalex_key' placeholder='已保存则留空'>"
                 "<button>保存</button></form>" + init_block() + update_block(), "/settings"))
         else:
