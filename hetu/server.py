@@ -7,6 +7,21 @@ from .collectors import collect_direction, collect_top_journals, crossref_search
 from .tools import knowledge_graph, bibtex, gbt7714
 from . import nsfc as nsfc_mod
 
+def app_version():
+    try:
+        return open(os.path.join(core.ROOT, "VERSION"), encoding="utf-8").read().strip() or "未知"
+    except OSError:
+        return "未知"
+
+def update_block():
+    return ("<h3>🔄 检查更新</h3>"
+            f"<p>当前版本：<b>v{html.escape(app_version())}</b>。"
+            "<a href='https://github.com/ethology-github/hetuworkbench' target='_blank' rel='noopener'>查看最新版本与更新说明</a></p>"
+            "<p class='mut'>增量更新只更新代码：双击「更新工作台.command」（Windows 用「更新工作台.bat」），"
+            "脚本会先把本地数据备份到 data/backup-日期/，再拉取新版本。"
+            "你的初始化设置（config/profile.json）、key（config/local.json）、收藏与文献库（data/）"
+            "都只存本机、已被排除在仓库之外，更新永不覆盖，沉淀下来的资料不会丢。更新后重启工作台即可。</p>")
+
 CSS = """body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#f7f2e7;color:#2b2118;margin:0;line-height:1.7}
 .layout{display:flex;min-height:100vh}
 aside{position:sticky;top:0;height:100vh;overflow-y:auto;align-self:flex-start;width:210px;flex:0 0 210px;background:linear-gradient(180deg,#2c3e50,#6b4c9a);color:#fff;padding:20px 14px;box-sizing:border-box;display:flex;flex-direction:column}
@@ -574,7 +589,7 @@ class H(BaseHTTPRequestHandler):
                 f"<label>模型名</label><input name='model_name' value='{html.escape(cfg.get('model_name') or model.DEFAULT_MODEL)}'>"
                 "<label>OpenAlex Key（可选，在 openalex.org 用邮箱注册或 ORCID 登录获取）</label>"
                 "<input type='password' name='openalex_key' placeholder='已保存则留空'>"
-                "<button>保存</button></form>" + init_block(), "/settings"))
+                "<button>保存</button></form>" + init_block() + update_block(), "/settings"))
         else:
             self.send_html(page("未找到", "<h2>页面不存在</h2>"), 404)
 

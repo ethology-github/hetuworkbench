@@ -1,14 +1,12 @@
+# 本地数据与设置：增量更新（git pull）永不覆盖
 config/local.json
-data/*.db
-data/top_state.json
-data/cache/
-__pycache__/
-*.pyc
+config/profile.json
+data/*
+!data/audio/
 data/audio/*
 !data/audio/.gitkeep
+!data/snapshots/
 data/snapshots/*
 !data/snapshots/.gitkeep
-config/profile.json
-data/wiki/
-data/wiki_state.json
-data/guanlan/
+__pycache__/
+*.pyc
