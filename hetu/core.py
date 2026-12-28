@@ -33,7 +33,8 @@ def db():
     for col, ddl in [("fav","INTEGER DEFAULT 0"),("feedback","INTEGER DEFAULT 0"),
                      ("summary","TEXT DEFAULT ''"),("issn","TEXT DEFAULT ''"),
                      ("hidden","INTEGER DEFAULT 0"),("fav_at","TEXT DEFAULT ''"),
-                     ("added_at","TEXT DEFAULT ''"),("summary_zh","TEXT DEFAULT ''")]:
+                    ("added_at","TEXT DEFAULT ''"),("summary_zh","TEXT DEFAULT ''"),
+                    ("via","TEXT DEFAULT ''")]:  # F6-10a 跨源去重合并来源标注（幂等迁移）
         if col not in cols:
             c.execute(f"ALTER TABLE papers ADD COLUMN {col} {ddl}")
     # added_at 只记首次入库（fetched_at 每次更新都会刷新，不能作时效依据）
@@ -44,10 +45,62 @@ def db():
     c.commit()
     return c
 
+def _dedup_merge(c, p):
+    """F6-10a 入库反查合并：无 DOI 或 DOI 未命中库内时，反查同一 work 的既有记录并合并。
+    命中返回既有 pid（已合并，不新插行）；未命中/降级返回 None，走原 upsert 路径。
+    合并口径：fav/feedback 取较新值（fav_at 判定）、score 取 max、directions 并集、
+    摘要只补不删、via 记 openalex、source 追加来源标注。"""
+    doi = (p.get("doi") or "").lower().replace("https://doi.org/", "").strip() or None
+    if doi and c.execute("SELECT 1 FROM papers WHERE doi=?", (doi,)).fetchone():
+        return None  # DOI 已命中：原路径更新，不反查
+    from . import dedup
+    target = dedup.lookup(c, p)
+    if target is None:
+        return None
+    cur = c.execute("SELECT * FROM papers WHERE id=?", (target,)).fetchone()
+    if not cur:
+        return None
+    journal = re.sub(r"\s+", " ", html.unescape(p.get("journal") or "")).strip()
+    old_dirs = [x for x in (cur["directions"] or "").split(",") if x]
+    for d in (p.get("directions") or []):
+        if d not in old_dirs:
+            old_dirs.append(d)
+    abstract = p.get("abstract") or cur["abstract"] or ""
+    score = max(cur["score"] or 0, p.get("score") or 0)
+    fav = cur["fav"] or 0
+    fav_at = cur["fav_at"] or ""
+    if p.get("fav") and (not fav_at or fav_at < (p.get("fav_at") or "9999")):
+        fav, fav_at = 1, p.get("fav_at") or fav_at
+    feedback = cur["feedback"] or 0
+    if p.get("feedback"):
+        feedback = p["feedback"]  # 新值覆盖（±1 口径）
+    hidden = 1 if p.get("pending") else (cur["hidden"] or 0)
+    if not p.get("pending") and score > 0:
+        hidden = 0
+    source = (cur["source"] or "") + ("；" if cur["source"] else "") + (p.get("source") or "")
+    c.execute("""UPDATE papers SET title=?,authors=?,journal=?,year=?,date=?,abstract=?,
+                 url=?,source=?,directions=?,score=?,fetched_at=?,issn=?,hidden=?,
+                 fav=?,fav_at=?,feedback=?,via=? WHERE id=?""",
+              (p.get("title") or cur["title"], p.get("authors") or cur["authors"],
+               journal or cur["journal"], p.get("year") or cur["year"], p.get("date") or cur["date"],
+               abstract, p.get("url") or cur["url"], source, ",".join(old_dirs), score,
+               time.strftime("%Y-%m-%d %H:%M"), p.get("issn") or cur["issn"], hidden,
+               fav, fav_at, feedback, "openalex", target))
+    c.execute("DELETE FROM papers_fts WHERE rowid=?", (target,))
+    c.execute("INSERT INTO papers_fts(rowid,title,abstract,journal) VALUES(?,?,?,?)",
+              (target, p.get("title") or cur["title"], abstract, journal or cur["journal"]))
+    c.commit()
+    return target
+
+
 def norm_journal(j):
     return re.sub(r"\s+", " ", html.unescape(j or "").replace("\n", " ")).strip().lower()
 
 def upsert(c, p):
+    # F6-10a：无 DOI 或 DOI 未命中库内时，先走 OpenAlex 反查合并（命中则并入既有 pid）
+    _merge = _dedup_merge(c, p)
+    if _merge is not None:
+        return _merge
     doi = (p.get("doi") or "").lower().replace("https://doi.org/", "").strip() or None
     key = doi or ("title:" + re.sub(r"\W+", "", (p.get("title") or "").lower())[:80])
     cur = c.execute("SELECT id, directions, abstract, score, issn, hidden FROM papers WHERE doi=?", (key,)).fetchone()
