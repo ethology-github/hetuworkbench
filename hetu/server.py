@@ -1,6 +1,6 @@
 """河图科研工作台本地服务：python3 -m hetu.server → http://127.0.0.1:8765
 仅标准库。脚本优先，模型可选。定位日常工作与文献管理。"""
-import csv, datetime, html, io, json, os, re, threading, time, urllib.parse
+import csv, datetime, html, io, json, os, re, sqlite3, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import core, model, wiki, guanlan, update
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
@@ -71,6 +71,7 @@ button:active{transform:translateY(0)}
 ::selection{background:#e8dcc0}
 #menuBtn{display:none}
 .btnlink{display:inline-block;background:#efe6d8;color:#4a3a6b;border-radius:8px;padding:9px 20px;text-decoration:none;font-size:15px}
+mark{background:#ffe9a8;color:inherit;border-radius:3px;padding:0 2px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.card:hover,.topcard:hover,button:hover,aside a:hover{transform:none}}
 @media(max-width:720px){.layout{display:block}aside{position:static;height:auto;width:100%}aside nav{display:none}aside.open nav{display:block}
 aside .verse{display:none}
@@ -132,12 +133,13 @@ if(box)box.insertAdjacentHTML('beforeend',d.html||'');})
 .catch(function(){b.disabled=false;b.textContent=old;});
 },true)})();"""
 
-NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/wiki", "🧠 文献wiki"),
+NAV = [("/", "📡 文献雷达"), ("/search", "🔍 文献检索"), ("/qa", "📚 知识库问答"), ("/wiki", "🧠 文献wiki"),
        ("/nsfc", "🏛 国自然"), ("/audio", "🌊 观澜知新"), ("/settings", "⚙️ 设置")]
 
 VERSES = {
  "/": [("日知其所亡，月无忘其所能", "《论语·子张》"), ("上善若水，水善利万物而不争", "《道德经·八章》"),
        ("且夫水之积也不厚，则其负大舟也无力", "《庄子·逍遥游》")],
+ "/search": [("众里寻他千百度", "辛弃疾《青玉案·元夕》"), ("蓦然回首，那人却在灯火阑珊处", "辛弃疾《青玉案·元夕》")],
  "/qa": [("知之为知之，不知为不知，是知也", "《论语·为政》"), ("学而不思则罔，思而不学则殆", "《论语·为政》"),
          ("博学而笃志，切问而近思", "《论语·子张》")],
  "/wiki": [("图难于其易，为大于其细", "《道德经·六十三章》"), ("合抱之木，生于毫末；九层之台，起于累土", "《道德经·六十四章》"),
@@ -201,6 +203,21 @@ def zh_block(zh):
     return (f"<div style='font-size:15px;margin-top:6px'><span class='tag'>中文摘要</span>"
             f"{html.escape(zh)}</div>")
 
+def _hl_mark(text, terms):
+    """F6-4 命中高亮：对已 html.escape 的文本按检索词插 <mark>。
+    顺序保证安全：先转义再标记；terms 须为已转义形态。
+    单遍 alternation、长词优先，避免嵌套标记；大小写不敏感。"""
+    if not terms or not text:
+        return text
+    ts = sorted({t for t in terms if t}, key=len, reverse=True)
+    if not ts:
+        return text
+    try:
+        pat = re.compile("|".join(re.escape(t) for t in ts), re.I)
+    except re.error:
+        return text
+    return pat.sub(lambda m: f"<mark>{m.group(0)}</mark>", text)
+
 _key_cache = {"mtime": None, "has": False}
 def _has_model_key():
     """是否已配置模型 key（按文件 mtime 缓存，避免逐卡片读盘）。"""
@@ -214,7 +231,7 @@ def _has_model_key():
         return False
     return _key_cache["has"]
 
-def paper_card(p, note="", full=False):
+def paper_card(p, note="", full=False, hl=None):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
     link = f"<a href='https://doi.org/{html.escape(doi)}' target='_blank'>DOI 原文</a>" if doi else ""
     top_tag = "<span class='tag top'>TOP</span>" if core.is_top_journal(p.get('journal'), p.get('issn')) else ""
@@ -239,6 +256,7 @@ def paper_card(p, note="", full=False):
     ab = (p.get('abstract') or '').strip()
     ab_html = (html.escape(ab) if (full and ab)
                else ((html.escape(ab[:200]) + '…') if ab else '（无摘要）'))
+    ab_html = _hl_mark(ab_html, hl)  # F6-4 命中高亮（先转义后标记）
     zh = (p.get('summary_zh') or '').strip()
     zh_html = zh_block(zh) if zh else ""
     # F6-3 单篇翻译入口：有摘要、未译、非中文原文且配置了模型 key 才显示
@@ -247,8 +265,9 @@ def paper_card(p, note="", full=False):
         ab_btn = (f"<form method='post' action='/translate' style='display:inline'>"
                   f"<input type='hidden' name='id' value='{pid}'>"
                   f"<button class='secondary keep' style='padding:2px 10px;font-size:13px;margin-left:6px'>译这篇摘要</button></form>")
-    return (f"<div class='card'{cid}>{top_tag}<span class='tag'>{html.escape(core.norm_journal(p.get('journal')) and html.unescape(p.get('journal') or '').replace(chr(10),' ') or '未知期刊')}</span>"
-            f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{html.escape(p['title'])}</b>"
+    jr = core.norm_journal(p.get('journal')) and html.unescape(p.get('journal') or '').replace(chr(10), ' ') or '未知期刊'
+    return (f"<div class='card'{cid}>{top_tag}<span class='tag'>{_hl_mark(html.escape(jr), hl)}</span>"
+            f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{_hl_mark(html.escape(p['title']), hl)}</b>"
             f"<div class='mut'>{html.escape(p.get('authors') or '')}</div>"
             + (f"<div style='font-size:16px'>💡 {html.escape(summary)}</div>" if summary else "")
             + f"<div class='mut' data-ab='1'>{ab_html} {link} {ab_btn}</div>"
@@ -619,6 +638,79 @@ class H(BaseHTTPRequestHandler):
                     + ("".join(paper_card(r) for r in rows) or "<p>暂无收录，采集后自动更新。</p>")
                     + "<p><a href='/'>← 返回雷达</a></p>")
             self.send_html(page(j, body, "/"))
+        elif u.path == "/search":  # F6-4 检索 + 筛选条（年份/期刊/方向进 URL query）+ 命中高亮
+            qs = {k: (v[0] if v else "") for k, v in q.items()}
+            kw = qs.get("q", "").strip()
+            ymin, ymax = qs.get("ymin", "").strip(), qs.get("ymax", "").strip()
+            jr, dr = qs.get("journal", "").strip(), qs.get("dir", "").strip()
+            conds, args = ["COALESCE(hidden,0)=0"], []
+            if ymin.isdigit():
+                conds.append("year >= ?"); args.append(int(ymin))
+            if ymax.isdigit():
+                conds.append("year <= ?"); args.append(int(ymax))
+            if jr:
+                conds.append("LOWER(COALESCE(journal,''))=LOWER(?)"); args.append(jr)
+            if dr:  # directions 为逗号分隔 id 串，按整段精确匹配
+                de = dr.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                conds.append("((',' || COALESCE(directions,'') || ',') LIKE ? ESCAPE '\\')")
+                args.append("%," + de + ",%")
+            where = " AND ".join(conds)
+            toks = [t for t in kw.replace("，", " ").split() if len(t) > 1] or ([kw] if kw else [])
+            hl = [html.escape(t) for t in toks]  # 先转义，供 _hl_mark 插入 <mark>
+            limit = 100
+            rows, total_n = [], 0
+            if kw:
+                fts_where = "papers_fts MATCH ? AND " + where
+                fts_arg = '"' + kw.replace('"', '') + '"'
+                try:
+                    rows = c.execute("SELECT p.* FROM papers_fts f JOIN papers p ON p.id=f.rowid WHERE " + fts_where
+                                     + " ORDER BY rank LIMIT ?", (fts_arg,) + tuple(args) + (limit,)).fetchall()
+                    total_n = c.execute("SELECT COUNT(*) n FROM papers_fts f JOIN papers p ON p.id=f.rowid WHERE " + fts_where,
+                                        (fts_arg,) + tuple(args)).fetchone()["n"]
+                except sqlite3.Error:
+                    rows = []
+                if not rows:  # FTS 未命中则退回 LIKE（与 core.search 一致）
+                    cond2 = " OR ".join("(title LIKE ? OR abstract LIKE ?)" for _ in toks)
+                    args2 = [x for t in toks for x in (f"%{t}%", f"%{t}%")]
+                    rows = c.execute(f"SELECT * FROM papers WHERE {where} AND ({cond2})"
+                                     " ORDER BY score DESC, date DESC, id DESC LIMIT ?",
+                                     tuple(args) + tuple(args2) + (limit,)).fetchall()
+                    total_n = c.execute(f"SELECT COUNT(*) n FROM papers WHERE {where} AND ({cond2})",
+                                        tuple(args) + tuple(args2)).fetchone()["n"]
+            else:  # 无关键词＝按筛选浏览全库
+                rows = c.execute("SELECT * FROM papers WHERE " + where
+                                 + " ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC, id DESC LIMIT ?",
+                                 tuple(args) + (limit,)).fetchall()
+                total_n = c.execute("SELECT COUNT(*) n FROM papers WHERE " + where, tuple(args)).fetchone()["n"]
+            dicts = [dict(r) for r in rows]
+            ensure_summaries(c, dicts)
+            # 筛选条选项：期刊取库内 distinct；方向取库内出现过的 id 并映射配置名
+            journals = [r[0] for r in c.execute("SELECT DISTINCT journal FROM papers WHERE COALESCE(hidden,0)=0"
+                                                " AND journal IS NOT NULL AND journal!='' ORDER BY journal").fetchall()]
+            dname = {"top": "顶刊收录", "profile": "档案增补"}
+            dname.update({d["id"]: d.get("name") or d["id"] for d in core.load_directions()})
+            dirs = sorted({x for r in c.execute("SELECT directions FROM papers WHERE COALESCE(hidden,0)=0"
+                                                " AND directions IS NOT NULL AND directions!=''").fetchall()
+                           for x in (r["directions"] or "").split(",") if x} | set(dname))
+            jopts = "".join(f"<option value='{html.escape(j)}'{' selected' if j == jr else ''}>{html.escape(j)}</option>"
+                            for j in journals)
+            dopts = "".join(f"<option value='{html.escape(x)}'{' selected' if x == dr else ''}>{html.escape(dname.get(x, x))}</option>"
+                            for x in dirs)
+            bar = (f"<form method='get' action='/search' class='card' style='display:flex;gap:8px;flex-wrap:wrap;align-items:center'>"
+                   f"<input name='q' value='{html.escape(kw)}' placeholder='关键词（FTS 全文检索，中英文均可）' style='flex:1;min-width:220px'>"
+                   f"<span class='mut'>年份</span><input type='number' name='ymin' value='{html.escape(ymin)}' placeholder='起' style='width:88px'>"
+                   f"<span class='mut'>—</span><input type='number' name='ymax' value='{html.escape(ymax)}' placeholder='止' style='width:88px'>"
+                   f"<span class='mut'>期刊</span><select name='journal' style='max-width:240px'><option value=''>全部</option>{jopts}</select>"
+                   f"<span class='mut'>方向</span><select name='dir'><option value=''>全部</option>{dopts}</select>"
+                   f"<button>检索</button><a class='btnlink' href='/search'>重置</a></form>")
+            note = f"共命中 {total_n} 篇" if total_n else "未命中文献"
+            if total_n > limit:
+                note += f"，仅显示前 {limit} 篇（请收紧筛选条件）"
+            body = (f"<h2><span class='seal'>检</span>文献检索</h2>" + bar
+                    + f"<p class='mut'>{html.escape(note)}</p>"
+                    + ("".join(paper_card(r, hl=hl) for r in dicts) if dicts else "<p>换个关键词或筛选条件试试。</p>")
+                    + "<p><a href='/'>← 返回雷达</a></p>")
+            self.send_html(page("文献检索", body, "/search"))
         elif u.path == "/qa":
             self.send_html(page("知识库问答",
                 "<h2><span class='seal'>问</span>知识库问答</h2>"
