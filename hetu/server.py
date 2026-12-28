@@ -43,6 +43,7 @@ padding:0 7px;margin-right:10px;font-size:16px;vertical-align:2px}
 .mut{color:#6f6250;font-size:14px}button{background:#4a3a6b;color:#fff;border:0;border-radius:8px;padding:9px 20px;font-size:15px;cursor:pointer}
 button:hover{background:linear-gradient(135deg,#b03a2e,#8e2f25)}
 button.secondary{background:#efe6d8;color:#4a3a6b}
+button.onfav{background:#c9a227;color:#fff}
 input,textarea,select{width:100%;padding:9px;border:1px solid #d8cbb2;border-radius:8px;font-size:15px;margin:6px 0;box-sizing:border-box;background:#fffdf7}
 pre{white-space:pre-wrap;background:#fbf7ec;border:1px solid #e3d9c6;border-radius:8px;padding:12px;font-size:13px}
 .tabs a{margin-right:14px;color:#4a3a6b}.tabs a.on{font-weight:700;color:#b03a2e}
@@ -74,6 +75,41 @@ button:active{transform:translateY(0)}
 @media(max-width:720px){.layout{display:block}aside{position:static;height:auto;width:100%}aside nav{display:none}aside.open nav{display:block}
 aside .verse{display:none}
 #menuBtn{display:block;background:rgba(255,255,255,.2);margin-bottom:10px}}"""
+
+# F6-2 增量交互：收藏/感兴趣/不感兴趣/问答改 fetch 异步，原位更新 DOM；
+# 无 JS 或请求失败时回退原有整页表单路径（上方两个 script 保留不动）。
+FETCH_JS = """(function(){if(!window.fetch)return;
+var J={'/fav':1,'/feedback':1,'/dismiss':1};
+function keepEntry(f){try{var cd=f.closest('.card');
+sessionStorage.setItem('hetu.keep',JSON.stringify({url:location.pathname+location.search,
+card:cd?cd.id:'',y:Math.round(window.scrollY),gone:f.getAttribute('action')==='/dismiss'}));}catch(x){}}
+document.addEventListener('submit',function(e){var f=e.target;
+if(!f||f.tagName!=='FORM')return;
+var act=f.getAttribute('action');if(!J[act]&&act!=='/qa')return;
+try{sessionStorage.removeItem('hetu.keep')}catch(x){}
+e.preventDefault();e.stopPropagation();
+var btn=e.submitter||f.querySelector('button');
+if(J[act]){
+if(!btn||btn.disabled)return;var old=btn.textContent;btn.disabled=true;
+fetch(act,{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'X-Hetu-Fetch':'1'}})
+.then(function(r){if(!r.ok)throw 0;return r.json()})
+.then(function(d){
+if(act==='/dismiss'){var cd=f.closest('.card');if(cd){cd.style.transition='opacity .45s';cd.style.opacity='0';
+setTimeout(function(){cd.remove()},460)}return}
+if(act==='/fav'){btn.textContent=d.fav?'★ 已收藏':'☆ 收藏';btn.classList.toggle('onfav',!!d.fav)}
+if(act==='/feedback'){btn.textContent=d.feedback===1?'👍 已感兴趣':'👍 感兴趣'}
+btn.disabled=false})
+.catch(function(){btn.textContent=old;btn.disabled=false;keepEntry(f);f.submit()})
+}else if(act==='/qa'){
+var box=document.getElementById('qa-results');if(!box)return;
+if(btn&&btn.disabled)return;
+if(btn){btn.disabled=true;btn.textContent='正在检索……'}
+box.innerHTML='<p class="mut">正在检索本地知识库与文献……</p>';
+fetch('/qa',{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'X-Hetu-Fetch':'1'}})
+.then(function(r){if(!r.ok)throw 0;return r.json()})
+.then(function(d){box.innerHTML=d.html||'';if(btn){btn.disabled=false;btn.textContent='提问'}})
+.catch(function(){if(btn){btn.disabled=false;btn.textContent='提问'}keepEntry(f);f.submit()})
+}},true)})();"""
 
 NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/wiki", "🧠 文献wiki"),
        ("/nsfc", "🏛 国自然"), ("/audio", "🌊 观澜知新"), ("/settings", "⚙️ 设置")]
@@ -136,7 +172,8 @@ def page(title, body, cur="/"):
             "var el=k.card?document.getElementById(k.card):null;"
             "if(el&&!k.gone){el.scrollIntoView({block:'center'});el.classList.add('flash');"
             "setTimeout(function(){el.classList.remove('flash');},1700);}"
-            "else if(k.y){window.scrollTo(0,k.y);}}}catch(x){}})();</script></body></html>")
+            "else if(k.y){window.scrollTo(0,k.y);}}}catch(x){}})();</script>"
+            "<script>" + FETCH_JS + "</script></body></html>")
 
 def paper_card(p, note="", full=False):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
@@ -457,6 +494,12 @@ class H(BaseHTTPRequestHandler):
         b = s.encode(); self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _send_json(self, obj, code=200):  # F6-2 增量交互接口
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
     def _raw_form(self):
         if not hasattr(self, "_form_cache"):
             n = int(self.headers.get("Content-Length", 0))
@@ -512,7 +555,8 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page("知识库问答",
                 "<h2><span class='seal'>问</span>知识库问答</h2>"
                 "<form method='post' action='/qa'><input name='q' placeholder='例如：拆坝后鱼类上溯受什么因素影响？'>"
-                "<button>提问</button></form>", "/qa"))
+                "<button>提问</button></form>"
+                "<div id='qa-results'></div>", "/qa"))
         elif u.path == "/wiki-page":
             name = os.path.basename(q.get("p", ["index"])[0]) or "index"
             path = os.path.join(wiki.WIKI_DIR, name + ".md")
@@ -680,6 +724,15 @@ class H(BaseHTTPRequestHandler):
                     wiki.maybe_generate(c)  # 收藏满20/新增满5自动编译 wiki
                 except Exception:
                     pass
+            if self.headers.get("X-Hetu-Fetch") == "1":  # F6-2：fetch 请求返回 JSON，前端原位更新
+                if _u.path == "/dismiss":
+                    self._send_json({"ok": True, "action": "/dismiss", "id": pid, "gone": True})
+                else:
+                    row = c.execute("SELECT fav, feedback FROM papers WHERE id=?", (pid,)).fetchone()
+                    self._send_json({"ok": True, "action": _u.path, "id": pid,
+                                     "fav": (row["fav"] or 0) if row else 0,
+                                     "feedback": (row["feedback"] or 0) if row else 0})
+                return
             self.send_response(303); ref = self.headers.get("Referer", "/")
             self.send_header("Location", ref if ref.startswith("http://127.0.0.1") else "/"); self.end_headers()
             return
@@ -763,6 +816,12 @@ class H(BaseHTTPRequestHandler):
             self.send_html(page("采集结果", body, "/"))
         elif u.path == "/qa":
             q = f.get("q", "").strip()
+            _qa_fetch = self.headers.get("X-Hetu-Fetch") == "1"  # F6-2：fetch 请求只回片段 HTML
+            def _qa_out(body):
+                if _qa_fetch:
+                    self._send_json({"ok": True, "html": body})
+                else:
+                    self.send_html(page("问答", body, "/qa"))
             # 中文问句转英文关键词：方向配置中英对照 + 模型提取
             terms = []
             for d in core.load_directions():
@@ -796,7 +855,7 @@ class H(BaseHTTPRequestHandler):
                 body = (f"<h2>「{html.escape(q)}」</h2><p>未检索到相关文献，问题中未识别出可检索的科研关键词。</p>"
                         "<p class='mut'>可试的英文关键词：dam removal、fish passage、ecological flow、algal bloom、"
                         "sturgeon spawning；或用中文描述研究对象与现象再问。</p>")
-                self.send_html(page("问答", body, "/qa")); return
+                _qa_out(body); return
             if len(rows) < 3 and not wiki_hits and terms:  # wiki 与本地均不足才在线扩大
                 try:
                     online = openalex_search(" ".join(terms[:4]), rows=8)
@@ -820,7 +879,7 @@ class H(BaseHTTPRequestHandler):
             if not rows:
                 body += ("<p>本地库未检索到相关文献。可试的英文关键词：dam removal、fish passage、"
                          "ecological flow、algal bloom；或先到雷达页采集、到设置页填 OpenAlex key 启用在线补查。</p>")
-                self.send_html(page("问答", body, "/qa")); return
+                _qa_out(body); return
             listing = "\n".join(f"[{i+1}] {r['title']}（{r.get('journal')}, {r.get('year')}）{(r.get('abstract') or '')[:600]}"
                                 for i, r in enumerate(rows))
             wiki_ctx = "\n".join(ln for _, lines in wiki_hits for ln in lines)
@@ -834,7 +893,7 @@ class H(BaseHTTPRequestHandler):
                 body += f"<h3>回答</h3><p class='mut'>{html.escape(status)}，以下为检索到的相关文献片段。</p>"
             body += "<h3>依据文献</h3>" + "".join(
                 f"<div><span class='tag'>{i+1}</span></div>" + paper_card(r) for i, r in enumerate(rows))
-            self.send_html(page("问答", body, "/qa"))
+            _qa_out(body)
         elif u.path == "/nsfc-search":
             q = f.get("q", "").strip() or (core.load_profile().get("nsfc_keywords") or [""])[0]
             if not q:
