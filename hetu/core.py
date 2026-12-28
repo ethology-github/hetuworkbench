@@ -29,7 +29,7 @@ def db():
     for col, ddl in [("fav","INTEGER DEFAULT 0"),("feedback","INTEGER DEFAULT 0"),
                      ("summary","TEXT DEFAULT ''"),("issn","TEXT DEFAULT ''"),
                      ("hidden","INTEGER DEFAULT 0"),("fav_at","TEXT DEFAULT ''"),
-                     ("added_at","TEXT DEFAULT ''")]:
+                     ("added_at","TEXT DEFAULT ''"),("summary_zh","TEXT DEFAULT ''")]:
         if col not in cols:
             c.execute(f"ALTER TABLE papers ADD COLUMN {col} {ddl}")
     # added_at 只记首次入库（fetched_at 每次更新都会刷新，不能作时效依据）

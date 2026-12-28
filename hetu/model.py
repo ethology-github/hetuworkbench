@@ -53,3 +53,41 @@ def summarize(papers):
         if len(text) >= 4 and not re.fullmatch(r"[。.、，,；;：:！!？?\s]+", text):
             result[int(m.group(1)) - 1] = text
     return result
+
+def is_chinese_text(text):
+    """摘要含足够汉字即视为中文（中文原文保持原样，不翻译）。"""
+    return len(re.findall(r"[\u4e00-\u9fff]", text or "")) >= 15
+
+def translate_abstracts(papers, chunk=3, max_chars=1500):
+    """把英文摘要批量译成中文，返回 {文献id: 译文}。无 key / 失败返回 {}，调用方降级显示原文。"""
+    if not papers:
+        return {}
+    if not _cfg()[0]:
+        return {}
+    todo = [p for p in papers
+            if (p.get("abstract") or "").strip() and p.get("id")
+            and not is_chinese_text(p.get("abstract"))]
+    out = {}
+    for i in range(0, len(todo), chunk):
+        batch = todo[i:i + chunk]
+        listing = "\n".join(f"[{j+1}] {p['abstract'][:max_chars]}"
+                            for j, p in enumerate(batch))
+        res, _st = chat_status(
+            "把下列每篇英文文献摘要译成准确流畅的中文，保留专业术语、人名地名与单位，"
+            "译文须完整忠实，不添加原文没有的内容。"
+            "严格按序号逐篇输出，每篇以 [序号] 开头，只输出译文本身：\n" + listing,
+            system="你是学术翻译，精通流域生态、水文水资源与鱼类生态学。")
+        if not res:
+            continue
+        # 译文可能多行：按行首 [序号] 切块
+        parts = re.split(r"(?m)^\s*\[(\d+)\][.、）)]?\s*", res)
+        for k in range(1, len(parts) - 1, 2):
+            try:
+                idx = int(parts[k]) - 1
+            except ValueError:
+                continue
+            text = (parts[k + 1] or "").strip()
+            text = re.sub(r"^(摘要|译文|中文摘要|Abstract)\s*[:：]?\s*", "", text)
+            if 0 <= idx < len(batch) and len(text) >= 10:
+                out[batch[idx]["id"]] = text
+    return out

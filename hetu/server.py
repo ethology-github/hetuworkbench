@@ -138,7 +138,7 @@ def page(title, body, cur="/"):
             "setTimeout(function(){el.classList.remove('flash');},1700);}"
             "else if(k.y){window.scrollTo(0,k.y);}}}catch(x){}})();</script></body></html>")
 
-def paper_card(p, note=""):
+def paper_card(p, note="", full=False):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
     link = f"<a href='https://doi.org/{html.escape(doi)}' target='_blank'>DOI 原文</a>" if doi else ""
     top_tag = "<span class='tag top'>TOP</span>" if core.is_top_journal(p.get('journal'), p.get('issn')) else ""
@@ -160,11 +160,19 @@ def paper_card(p, note=""):
     elif arxiv:
         acts = f"<div style='margin-top:8px'>{arxiv}</div>"
     cid = f" id='p{pid}'" if pid else ""
+    ab = (p.get('abstract') or '').strip()
+    ab_html = (html.escape(ab) if (full and ab)
+               else ((html.escape(ab[:200]) + '…') if ab else '（无摘要）'))
+    zh = (p.get('summary_zh') or '').strip()
+    zh_html = (f"<div style='font-size:15px;margin-top:6px'><span class='tag'>中文摘要</span>"
+               f"{html.escape(zh)}</div>") if zh else ""
     return (f"<div class='card'{cid}>{top_tag}<span class='tag'>{html.escape(core.norm_journal(p.get('journal')) and html.unescape(p.get('journal') or '').replace(chr(10),' ') or '未知期刊')}</span>"
             f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{html.escape(p['title'])}</b>"
             f"<div class='mut'>{html.escape(p.get('authors') or '')}</div>"
             + (f"<div style='font-size:16px'>💡 {html.escape(summary)}</div>" if summary else "")
-            + f"<div class='mut'>{(html.escape(p['abstract'][:200]) + '…') if p.get('abstract') else '（无摘要）'} {link}</div>{acts}</div>")
+            + f"<div class='mut'>{ab_html} {link}</div>"
+            + zh_html
+            + f"{acts}</div>")
 
 def project_card(p, with_outputs_form=True):
     actions = ""
@@ -228,6 +236,36 @@ def ensure_summaries(c, rows, limit=30):
                 c.execute("UPDATE papers SET summary=? WHERE doi=?", (notes[i], r["doi"]))
     c.commit()
 
+_zh_lock = threading.Lock()
+
+def pending_abstract_zh(c):
+    """收藏里英文摘要、尚无中文译文的文献（中文原文保持原样，不译）。"""
+    rows = [dict(r) for r in c.execute(
+        "SELECT * FROM papers WHERE fav=1 AND COALESCE(abstract,'')<>'' AND COALESCE(summary_zh,'')=''")]
+    return [r for r in rows if not model.is_chinese_text(r.get("abstract"))]
+
+def _abstract_zh_worker():
+    """后台线程：分批把收藏的英文摘要译成中文并落库缓存（短事务，WAL 下不锁页面）。"""
+    try:
+        c = core.db()
+        rows = pending_abstract_zh(c)
+        for i in range(0, len(rows), 3):
+            zh = model.translate_abstracts(rows[i:i + 3])
+            for pid, text in zh.items():
+                c.execute("UPDATE papers SET summary_zh=? WHERE id=?", (text, pid))
+            c.commit()
+    except Exception:
+        pass
+    finally:
+        _zh_lock.release()
+
+def ensure_abstract_zh_async(c):
+    """wiki 页触发后台补全中文摘要；已有任务在跑则跳过。返回待译篇数。"""
+    n = len(pending_abstract_zh(c))
+    if n and _zh_lock.acquire(blocking=False):
+        threading.Thread(target=_abstract_zh_worker, daemon=True).start()
+    return n
+
 def wiki_block(c):
     """文献wiki 页上部：wiki 状态/概念页入口/重新生成 + 中部收藏列表。"""
     wiki.maybe_generate(c)
@@ -242,12 +280,23 @@ def wiki_block(c):
         state = f"收藏 {s['fav_count']}/{wiki.THRESHOLD} 篇"
         links = ""
     favs = wiki.favorites(c)
+    n_zh = ensure_abstract_zh_async(c)
+    if n_zh:
+        if core.load_local().get("model_key"):
+            zh_note = (f"<p class='mut'>🀄 后台正在为 {n_zh} 篇英文摘要生成中文译文并缓存，"
+                       "稍后刷新本页即可看到；英文原文保持不变，译文仅供对照。</p>")
+        else:
+            zh_note = ("<p class='mut'>🀄 英文摘要的中文译文需模型 key（设置页可免费申请 Agnes key）；"
+                       "未配置时仅显示原文。</p>")
+    else:
+        zh_note = ""
     return ("<h2><span class='seal'>藏</span>文献wiki</h2>"
             f"<div class='card'><b>🧠 wiki 状态</b><div class='mut'>{state}</div>{links}"
             "<form method='post' action='/wiki-regen' style='display:inline'>"
             "<button class='secondary'>手动重新生成</button></form></div>"
+            + zh_note +
             "<h3>⭐ 收藏文献</h3>"
-            + ("".join(paper_card(r) for r in favs)
+            + ("".join(paper_card(r, full=True) for r in favs)
                or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
 
 # ---- 顶刊自动采集：打开雷达即有最新一周，打开即有新文 ----
