@@ -109,7 +109,19 @@ fetch('/qa',{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'X
 .then(function(r){if(!r.ok)throw 0;return r.json()})
 .then(function(d){box.innerHTML=d.html||'';if(btn){btn.disabled=false;btn.textContent='提问'}})
 .catch(function(){if(btn){btn.disabled=false;btn.textContent='提问'}keepEntry(f);f.submit()})
-}},true)})();"""
+}},true);
+document.addEventListener('click',function(e){  // F6-1 「显示更多」：fetch 增量追加不整页刷新
+var b=e.target&&e.target.closest?e.target.closest('#moreBtn'):null;
+if(!b||b.disabled)return;
+e.preventDefault();b.disabled=true;var old=b.textContent;b.textContent='正在加载……';
+fetch(b.getAttribute('href')||'/?offset=30',{headers:{'X-Hetu-Fetch':'1'}})
+.then(function(r){if(!r.ok)throw 0;return r.json()})
+.then(function(d){
+var wrap=document.getElementById('more-wrap');if(wrap)wrap.remove();
+var box=document.getElementById('papers');
+if(box)box.insertAdjacentHTML('beforeend',d.html||'');})
+.catch(function(){b.disabled=false;b.textContent=old;});
+},true)})();"""
 
 NAV = [("/", "📡 文献雷达"), ("/qa", "📚 知识库问答"), ("/wiki", "🧠 文献wiki"),
        ("/nsfc", "🏛 国自然"), ("/audio", "🌊 观澜知新"), ("/settings", "⚙️ 设置")]
@@ -522,7 +534,26 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/":
             dirs = core.load_directions()
             total = c.execute("SELECT COUNT(*) n FROM papers WHERE COALESCE(hidden,0)=0").fetchone()["n"]
-            rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 30").fetchall()
+            # F6-1 分页：?offset=N 从第 N 条起切片；fetch 请求只回增量片段，整页则累计渲染到 N+30
+            try:
+                offset = max(0, int(q.get("offset", ["0"])[0] or 0))
+            except ValueError:
+                offset = 0
+            _order = " ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC, id DESC"
+            if self.headers.get("X-Hetu-Fetch") == "1":  # 「显示更多」增量追加：只回第 N..N+30 条
+                rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0"
+                                 + _order + " LIMIT 30 OFFSET ?", (offset,)).fetchall()
+                dicts = [dict(r) for r in rows]
+                ensure_summaries(c, dicts)
+                nxt = offset + 30
+                more = (f"<div id='more-wrap' style='text-align:center;margin:18px 0'>"
+                        f"<a class='btnlink' id='moreBtn' href='/?offset={nxt}' data-offset='{nxt}'>"
+                        f"显示更多（还有 {total - nxt} 篇）</a></div>") if nxt < total else ""
+                self._send_json({"ok": True, "html": "".join(paper_card(r) for r in dicts) + more,
+                                 "next_offset": nxt, "has_more": nxt < total})
+                return
+            rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0"
+                             + _order + " LIMIT ?", (offset + 30,)).fetchall()
             body = (f"<h2><span class='seal'>雷</span>文献雷达 · {time.strftime('%Y-%m-%d')} · {solar_note()}</h2>"
                     f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
 )
@@ -536,7 +567,12 @@ class H(BaseHTTPRequestHandler):
             body += top_row(c, collecting=collecting)
             dicts = [dict(r) for r in rows]
             ensure_summaries(c, dicts)
-            body += "".join(paper_card(r) for r in dicts) or "<p>库中暂无文献，点上方按钮采集。</p>"
+            body += f"<div id='papers'>{''.join(paper_card(r) for r in dicts) or '<p>库中暂无文献，点上方按钮采集。</p>'}</div>"
+            nxt = offset + 30
+            if nxt < total:  # F6-1 「显示更多」：有 JS 时 fetch 追加，无 JS 时整页累计渲染
+                body += (f"<div id='more-wrap' style='text-align:center;margin:18px 0'>"
+                         f"<a class='btnlink' id='moreBtn' href='/?offset={nxt}' data-offset='{nxt}'>"
+                         f"显示更多（还有 {total - nxt} 篇）</a></div>")
             self.send_html(page("文献雷达", body, "/"))
         elif u.path == "/top":
             j = q.get("j", [""])[0]
