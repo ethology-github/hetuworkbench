@@ -5,7 +5,7 @@ import json, os, time
 from . import core
 
 TASK_NAMES = {"summaries": "中文要点", "abstract_zh": "中文译文",
-              "wiki": "wiki 编译", "top_collect": "顶刊采集"}
+              "wiki": "wiki 编译", "top_collect": "顶刊采集", "related": "相关文献"}
 STATE_NAMES = {"idle": "空闲", "running": "进行中", "done": "完成", "error": "出错"}
 
 
@@ -42,7 +42,7 @@ def summary_lines():
     if not data:
         return ["（暂无后台任务记录）"]
     lines = []
-    for key in ("summaries", "abstract_zh", "wiki", "top_collect"):
+    for key in ("summaries", "abstract_zh", "wiki", "top_collect", "related"):
         t = data.get(key)
         if not t:
             continue
@@ -53,6 +53,9 @@ def summary_lines():
         elif t.get("state") == "done" and t.get("total") is not None:
             prog = f" {t.get('done', 0)}/{t['total']}"
         err = t.get("last_error") or ""
-        lines.append(f"{TASK_NAMES.get(key, key)}：{st}{prog}；最近错误：{err or '无'}"
+        extra = ""
+        if key == "related" and (t.get("skipped") or t.get("failed")):
+            extra = f"；跳过 {t.get('skipped', 0)}，失败 {t.get('failed', 0)}"
+        lines.append(f"{TASK_NAMES.get(key, key)}：{st}{prog}{extra}；最近错误：{err or '无'}"
                      f"（{t.get('updated_at', '?')}）")
     return lines or ["（暂无后台任务记录）"]

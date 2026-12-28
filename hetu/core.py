@@ -22,6 +22,10 @@ def db():
       id INTEGER PRIMARY KEY, doi TEXT UNIQUE, title TEXT, authors TEXT,
       journal TEXT, year INTEGER, date TEXT, abstract TEXT, url TEXT,
       source TEXT, directions TEXT, score REAL DEFAULT 0, fetched_at TEXT);
+    CREATE TABLE IF NOT EXISTS paper_links(
+      id INTEGER PRIMARY KEY, pid INTEGER NOT NULL, other_doi TEXT,
+      other_title TEXT, other_journal TEXT, other_year INTEGER,
+      kind TEXT, via TEXT, fetched_at TEXT);
     CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(title, abstract, journal, tokenize='trigram');
     CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT, note TEXT);
     """)
