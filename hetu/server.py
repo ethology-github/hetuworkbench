@@ -3,6 +3,7 @@
 import csv, datetime, html, io, json, os, re, sqlite3, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import core, model, wiki, guanlan, update
+from . import status as task_status
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
 from .tools import knowledge_graph, bibtex, gbt7714
 from . import nsfc as nsfc_mod
@@ -324,17 +325,29 @@ def render_answer(text, rows):
     return "".join(out)
 
 def ensure_summaries(c, rows, limit=30):
-    """为缺中文要点的文献批量生成并落库缓存；无模型时静默降级。"""
+    """为缺中文要点的文献批量生成并落库缓存；无模型时静默降级。
+    F6-5：进度/失败写 data/status.json，不再静默吞掉。"""
     missing = [r for r in rows if not r.get("summary")][:limit]
     if not missing:
         return
-    notes = model.summarize(missing)
+    if not _has_model_key():
+        task_status.update("summaries", state="error", done=0, total=len(missing),
+                           last_error="未配置模型 key，未生成中文要点")
+        return
+    task_status.update("summaries", state="running", done=0, total=len(missing), last_error="")
+    try:
+        notes = model.summarize(missing)
+    except Exception as e:
+        task_status.update("summaries", state="error", last_error=str(e))
+        return
     for i, r in enumerate(missing):
         if notes.get(i):
             r["summary"] = notes[i]
             if r.get("doi"):
                 c.execute("UPDATE papers SET summary=? WHERE doi=?", (notes[i], r["doi"]))
     c.commit()
+    task_status.update("summaries", state="done" if notes else "error", done=len(notes),
+                       last_error="" if notes else "模型调用失败或无返回")
 
 _zh_lock = threading.Lock()
 
@@ -345,17 +358,33 @@ def pending_abstract_zh(c):
     return [r for r in rows if not model.is_chinese_text(r.get("abstract"))]
 
 def _abstract_zh_worker():
-    """后台线程：分批把收藏的英文摘要译成中文并落库缓存（短事务，WAL 下不锁页面）。"""
+    """后台线程：分批把收藏的英文摘要译成中文并落库缓存（短事务，WAL 下不锁页面）。
+    F6-5：进度/失败写 data/status.json，异常不再静默吞掉。"""
     try:
         c = core.db()
         rows = pending_abstract_zh(c)
-        for i in range(0, len(rows), 3):
+        total = len(rows)
+        if not _has_model_key():
+            task_status.update("abstract_zh", state="error", done=0, total=0,
+                               last_error="未配置模型 key，未生成中文译文")
+            return
+        task_status.update("abstract_zh", state="running", done=0, total=total, last_error="")
+        got = 0
+        for i in range(0, total, 3):
             zh = model.translate_abstracts(rows[i:i + 3])
             for pid, text in zh.items():
                 c.execute("UPDATE papers SET summary_zh=? WHERE id=?", (text, pid))
             c.commit()
-    except Exception:
-        pass
+            got += len(zh)
+            task_status.update("abstract_zh", done=got)
+        task_status.update("abstract_zh",
+                           state="done" if (not total or got) else "error",
+                           last_error="" if (not total or got) else f"{total - got} 篇未译出（模型未返回有效译文）")
+    except Exception as e:
+        try:
+            task_status.update("abstract_zh", state="error", last_error=str(e))
+        except Exception:
+            pass
     finally:
         _zh_lock.release()
 
@@ -423,15 +452,20 @@ def _top_stale(c):
     return last < time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
 
 def _run_top_collect():
+    task_status.update("top_collect", state="running", done=0, total=0, last_error="")
     try:
         papers, errors = collect_top_journals()  # 最近7天、每刊≤10篇
+        task_status.update("top_collect", total=len(papers))
         c = core.db()
         for p in papers:
             core.upsert(c, p)
         c.commit(); c.close()
         _top_state.update(added=len(papers), errors=errors[:3])
+        task_status.update("top_collect", state="done", done=len(papers),
+                           last_error="；".join(errors[:3]) if errors else "")
     except Exception as e:
         _top_state.update(errors=[str(e)])
+        task_status.update("top_collect", state="error", last_error=str(e))
     finally:
         _top_state.update(collecting=False, last_done=time.time())
 
@@ -834,6 +868,9 @@ class H(BaseHTTPRequestHandler):
             else:
                 self.send_html(page("未找到", "<h2>音频不存在</h2>"), 404)
         elif u.path == "/settings":
+            status_card = ("<h3>📋 后台任务状态</h3><div class='card'><div class='mut'>"
+                           + "<br>".join(html.escape(l) for l in task_status.summary_lines())
+                           + "</div></div>")
             self.send_html(page("设置",
                 "<h2><span class='seal'>图</span>设置</h2><p class='mut'>填 key 后问题与摘要发模型接口，不填不发。</p>"
                 "<form method='post' action='/settings'>"
@@ -843,11 +880,13 @@ class H(BaseHTTPRequestHandler):
                 "<label>OpenAlex Key（可选，免费，"
                 "<a href='https://openalex.org' target='_blank' rel='noopener'>点此申请</a>）</label>"
                 "<input type='password' name='openalex_key' placeholder='已保存则留空'>"
-                "<button>保存</button></form>" + init_block() + update_block()
+                "<button>保存</button></form>" + init_block() + status_card + update_block()
                 + "<h3>免责声明</h3><p class='mut'>本工作台以 MIT 许可证开源，可自由使用、修改与分发；"
                   "按「现状」提供，不附带任何明示或默示担保，使用后果由使用者自行承担。"
                   "文献元数据与摘要版权归原出版方与作者所有；模型生成内容仅供参考，引用前请核对原文与 DOI。"
                   "保留版权声明即可（全文见仓库 LICENSE）。</p>", "/settings"))
+        elif u.path == "/health":  # F6-5 机器可读状态：版本 + 后台任务
+            self._send_json({"ok": True, "version": app_version(), "tasks": task_status.read()})
         else:
             self.send_html(page("未找到", "<h2>页面不存在</h2>"), 404)
 

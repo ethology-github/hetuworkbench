@@ -58,12 +58,24 @@ def _paper_line(p):
             + (f"\n  - {note}" if note else ""))
 
 def generate(c, force=False):
-    """编译 wiki vault。返回 status dict；未达标且非 force 时不生成。"""
+    """编译 wiki vault。返回 status dict；未达标且非 force 时不生成。
+    F6-5：编译过程写 data/status.json（running/done/error），异常不再静默。"""
     favs = favorites(c)
     if not force and not should_generate(c):
         return status(c)
     if not favs:
         return status(c)
+    from . import status as task_status
+    task_status.update("wiki", state="running", last_error="")
+    try:
+        r = _generate_run(c, favs)
+    except Exception as e:
+        task_status.update("wiki", state="error", last_error=str(e))
+        raise
+    task_status.update("wiki", state="done", last_error="")
+    return r
+
+def _generate_run(c, favs):
     from . import model
     clusters = _clusters(favs)
     os.makedirs(WIKI_DIR, exist_ok=True)
