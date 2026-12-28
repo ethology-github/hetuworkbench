@@ -199,6 +199,13 @@ class RelatedAsync(unittest.TestCase):
                 return True
             time.sleep(0.02)
         return False
+    def _wait_lock_free(self, timeout=5):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if not server._related_lock.locked():
+                return True
+            time.sleep(0.01)
+        return False
     def _fav(self, doi="10.1/a"):
         pid = core.upsert(self.c, {"doi": doi, "title": doi, "score": 1})
         self.c.execute("UPDATE papers SET fav=1 WHERE id=?", (pid,)); self.c.commit()
@@ -229,6 +236,7 @@ class RelatedAsync(unittest.TestCase):
         def quick(c):
             from hetu import status as st
             st.update("related", state="done", done=0, total=0, last_error="")
+        self.assertTrue(self._wait_lock_free())  # 等线程退出释放锁（状态已 done 不代表锁已释放）
         self.assertTrue(server.start_related_fetch_async(runner=quick, db_factory=lambda: self.c))
         self.assertTrue(self._wait_done())
 
