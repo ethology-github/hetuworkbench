@@ -13,3 +13,6 @@ __pycache__/
 
 # 观澜知新本地生成（含逐幕配音 mp3）
 data/guanlan/
+
+# 功能演示动画（Remotion 工程与渲染产物，仅本地，不同步 GitHub）
+demo/
