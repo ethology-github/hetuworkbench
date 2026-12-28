@@ -1,8 +1,9 @@
-"""F6-8a 相关文献测试：窗口跳过/过期重抓、无 key 静默降级、top 20 与 cited_by 年份倒序、kind/via 写入。"""
+"""F6-8a/b 相关文献测试：窗口跳过/过期重抓、无 key 静默降级、top 20 与 cited_by 年份倒序、
+kind/via 写入；F6-8b 增补 links_for 展示数据、add_to_radar 幂等入库、wiki 折叠区与空态渲染。"""
 import os, sys, tempfile, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from hetu import core
-from hetu import related
+from hetu import related, server
 
 
 class RelatedTestCase(unittest.TestCase):
@@ -72,6 +73,96 @@ class RelatedTestCase(unittest.TestCase):
         self._fav(fav=0)
         stats = related.collect_related(self.c, fetcher=self._fake(), key_loader=lambda: "K", report=self.report)
         self.assertEqual(stats["total"], 0)
+
+
+class RelatedUI(unittest.TestCase):
+    """F6-8b：links_for / add_to_radar / related_block 渲染（不起 HTTP 服务，直接调函数）。"""
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._db, self._init = core.DB, core._INITED
+        core.DB = os.path.join(self._tmp.name, "hetu.db"); core._INITED = False
+        self.c = core.db()
+    def tearDown(self):
+        self.c.close(); core.DB, core._INITED = self._db, self._init; self._tmp.cleanup()
+    def _fav_with_links(self):
+        pid = core.upsert(self.c, {"doi": "10.1/a", "title": "parent", "score": 1})
+        self.c.execute("UPDATE papers SET fav=1 WHERE id=?", (pid,)); self.c.commit()
+        related._store(self.c, pid, "references",
+                       [{"doi": "10.r/1", "title": "ref one", "journal": "JR", "year": 2020}], None)
+        return pid
+
+    def test_links_for_groups_and_fetched_at(self):
+        pid = self._fav_with_links()
+        data = related.links_for(self.c, pid)
+        self.assertEqual(len(data["references"]["items"]), 1)
+        self.assertTrue(data["references"]["fetched_at"])
+        self.assertEqual(data["cited_by"]["items"], [])  # 未抓取组为空列表
+        self.assertEqual(data["cited_by"]["fetched_at"], "")
+
+    def test_add_to_radar_idempotent_by_doi(self):
+        pid = self._fav_with_links()
+        lid = self.c.execute("SELECT id FROM paper_links WHERE pid=? AND kind='references'",
+                             (pid,)).fetchone()["id"]
+        new_pid, added = related.add_to_radar(self.c, pid, lid)
+        self.assertTrue(added); self.assertIsNotNone(new_pid)
+        row = self.c.execute("SELECT * FROM papers WHERE id=?", (new_pid,)).fetchone()
+        self.assertEqual(row["doi"], "10.r/1")
+        self.assertEqual(row["source"], related.SOURCE_TAG)  # 引用扩展标注
+        # 重复点击：DOI 幂等键已存在，不再产生新候选
+        new_pid2, added2 = related.add_to_radar(self.c, pid, lid)
+        self.assertFalse(added2); self.assertIsNone(new_pid2)
+        self.assertEqual(self.c.execute("SELECT COUNT(*) n FROM papers").fetchone()["n"], 2)
+
+    def test_add_to_radar_no_doi_uses_title_key(self):
+        pid = self._fav_with_links()
+        self.c.execute("UPDATE paper_links SET other_doi=NULL WHERE pid=?", (pid,))
+        lid = self.c.execute("SELECT id FROM paper_links WHERE pid=?", (pid,)).fetchone()["id"]
+        new_pid, added = related.add_to_radar(self.c, pid, lid)
+        self.assertTrue(added)
+        _, added_again = related.add_to_radar(self.c, pid, lid)
+        self.assertFalse(added_again)
+
+    def test_add_to_radar_rejects_other_pid(self):
+        pid = self._fav_with_links()
+        lid = self.c.execute("SELECT id FROM paper_links LIMIT 1").fetchone()["id"]
+        _, added = related.add_to_radar(self.c, pid + 999, lid)
+        self.assertFalse(added)  # link 不属于该 pid，防串号入库
+
+    def test_related_block_renders_items_and_empty_state(self):
+        pid = self._fav_with_links()
+        p = dict(self.c.execute("SELECT * FROM papers WHERE id=?", (pid,)).fetchone())
+        html_ = server.related_block(self.c, p, related.links_for(self.c, pid))
+        self.assertIn("相关文献", html_)
+        self.assertIn("ref one", html_)          # 有数据组渲染条目
+        self.assertIn("https://doi.org/10.r/1", html_)
+        self.assertIn("加入雷达", html_)          # 未入库条目给按钮
+        self.assertIn("尚未抓取", html_)          # 空态组
+        self.assertIn("/related-fetch", html_)   # 空态给触发表单路径（无 JS 可用）
+        self.assertIn("/related-add", html_)     # 入库按钮保留表单路径
+
+    def test_related_block_hides_button_when_already_in_library(self):
+        pid = self._fav_with_links()
+        # 该相关文献已入库：按钮消失（防重复展示），仅剩 DOI 链接
+        core.upsert(self.c, {"doi": "10.r/1", "title": "ref one", "journal": "JR", "year": 2020})
+        self.c.commit()
+        p = dict(self.c.execute("SELECT * FROM papers WHERE id=?", (pid,)).fetchone())
+        html_ = server.related_block(self.c, p, related.links_for(self.c, pid))
+        self.assertNotIn("加入雷达", html_)
+        self.assertIn("https://doi.org/10.r/1", html_)
+
+    def test_wiki_page_renders_related_section(self):
+        """wiki 收藏卡片带出「相关文献」折叠区（整页渲染路径）。"""
+        pid = self._fav_with_links()
+        p = dict(self.c.execute("SELECT * FROM papers WHERE id=?", (pid,)).fetchone())
+        _wstate, _mg = server.wiki.STATE, server.wiki.maybe_generate
+        server.wiki.STATE = os.path.join(self._tmp.name, "wiki_state.json")
+        server.wiki.maybe_generate = lambda c: None  # 不触碰真实 wiki 状态、不起编译
+        try:
+            body = server.wiki_block(self.c)
+        finally:
+            server.wiki.STATE, server.wiki.maybe_generate = _wstate, _mg
+        self.assertIn("相关文献", body)
+        self.assertIn("ref one", body)
 
 
 if __name__ == "__main__":

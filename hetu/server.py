@@ -2,7 +2,7 @@
 仅标准库。脚本优先，模型可选。定位日常工作与文献管理。"""
 import csv, datetime, html, io, json, os, re, sqlite3, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import core, model, wiki, guanlan, update
+from . import core, model, wiki, guanlan, update, related
 from . import status as task_status
 from .collectors import collect_direction, collect_top_journals, crossref_search, fill_abstracts_openalex, openalex_search
 from .tools import knowledge_graph, bibtex, gbt7714
@@ -203,6 +203,57 @@ def zh_block(zh):
     """中文摘要展示块（卡片内与单篇翻译接口共用）。"""
     return (f"<div style='font-size:15px;margin-top:6px'><span class='tag'>中文摘要</span>"
             f"{html.escape(zh)}</div>")
+
+def related_block(c, p, data):
+    """F6-8b wiki 收藏卡片「相关文献」折叠区：references/cited_by 两组，默认折叠。
+    数据只读 paper_links 现成行，不现拉；空态给「尚未抓取」+ 触发抓取表单（POST /related-fetch）。"""
+    pid = p.get("id")
+    if not pid:
+        return ""
+    titles = {"references": "参考文献", "cited_by": "被引文献"}
+    inner = ""
+    for kind in related.KINDS:
+        g = data.get(kind) or {"items": [], "fetched_at": ""}
+        rows = g["items"]
+        fetched = html.escape(g.get("fetched_at") or "")
+        head = f"<b>{titles[kind]}</b>" + (f"<span class='mut'> via openalex · {fetched}</span>" if fetched else "")
+        if not rows:
+            body = ("<p class='mut'>尚未抓取。</p>"
+                    "<form method='post' action='/related-fetch' style='display:inline'>"
+                    f"<input type='hidden' name='id' value='{pid}'>"
+                    f"<input type='hidden' name='kind' value='{kind}'>"
+                    "<button class='secondary' style='padding:2px 10px;font-size:13px'>立即抓取</button></form>")
+        else:
+            lis = ""
+            for r in rows:
+                lis += _related_item(c, pid, r)
+            body = f"<ol style='margin:6px 0 0;padding-left:20px'>{lis}</ol>"
+        inner += (f"<details style='margin:6px 0'><summary style='cursor:pointer'>{head}</summary>"
+                  f"<div style='padding:4px 0 4px 4px'>{body}</div></details>")
+    return (f"<details style='margin-top:10px'><summary style='cursor:pointer;color:#4a3a6b'>"
+            f"🔗 相关文献（OpenAlex 引用网络）</summary>{inner}</details>")
+
+def _related_item(c, pid, r):
+    doi = (r.get("other_doi") or "").strip()
+    link = (f" <a href='https://doi.org/{html.escape(doi)}' target='_blank' rel='noopener'>DOI</a>"
+            if doi else "")
+    jr = html.escape((r.get("other_journal") or "").strip())
+    yr = html.escape(str(r.get("other_year") or ""))
+    meta = " · ".join(x for x in (jr, yr) if x)
+    meta = f"<span class='mut'>{meta}</span>" if meta else ""
+    # 防重复展示：已入库（DOI/标题幂等键命中）的条目不再给「加入雷达」按钮
+    key = (doi.lower().replace("https://doi.org/", "")
+           or ("title:" + re.sub(r"\W+", "", (r.get("other_title") or "").lower())[:80]
+               if (r.get("other_title") or "").strip() else ""))
+    in_lib = bool(c.execute("SELECT 1 FROM papers WHERE doi=?", (key,)).fetchone())
+    btn = "" if in_lib else (
+        "<form method='post' action='/related-add' style='display:inline'>"
+        f"<input type='hidden' name='id' value='{pid}'>"
+        f"<input type='hidden' name='link' value='{r.get('id')}'>"
+        "<button class='secondary keep' style='padding:0 8px;font-size:12px;margin-left:6px'>＋加入雷达</button>"
+        "</form>")
+    return (f"<li>{html.escape(r.get('other_title') or '（无标题）')} {meta}{link}"
+            f"{btn}</li>")
 
 def _hl_mark(text, terms):
     """F6-4 命中高亮：对已 html.escape 的文本按检索词插 <mark>。
@@ -425,7 +476,8 @@ def wiki_block(c):
             "<button class='secondary'>手动重新生成</button></form></div>"
             + zh_note +
             "<h3>⭐ 收藏文献</h3>"
-            + ("".join(paper_card(r, full=True) for r in favs)
+            + ("".join(paper_card(r, full=True) + related_block(c, r, related.links_for(c, r["id"]))
+                       for r in favs)
                or "<div class='card'>暂无收藏。在雷达或问答结果里点「☆ 收藏」加入。</div>"))
 
 # ---- 顶刊自动采集：打开雷达即有最新一周，打开即有新文 ----
@@ -771,8 +823,11 @@ class H(BaseHTTPRequestHandler):
             rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0" + RADAR_ORDER)]
             favs = [r for r in rows if r.get("fav")]
             svg, _ = knowledge_graph(favs or rows)
+            note = ""
+            if q.get("msg"):
+                note = f"<div class='card'>{html.escape(q.get('msg', [''])[0])}</div>"
             body = (wiki_block(c)
-                    + "<h3>🕸 知识图谱</h3>"
+                    + note + "<h3>🕸 知识图谱</h3>"
                     + "<p class='mut'>流域 → 压力因子 → 生态响应 → 研究方法</p>"
                     + f"<div class='card'>{svg}</div>")
             self.send_html(page("文献wiki", body, "/wiki"))
@@ -969,6 +1024,32 @@ class H(BaseHTTPRequestHandler):
                     _tout({"ok": True, "html": zh_block(zh), "cached": False})
                 else:
                     _tout({"ok": False, "note": "模型未返回译文，请稍后重试或到设置页检查 key"})
+        elif u.path == "/related-fetch":  # F6-8b 单篇相关文献抓取（同步，量小：一篇两组各 top20）
+            pid = 0
+            try:
+                pid = int(f.get("id") or 0)
+            except ValueError:
+                pass
+            stats = related.collect_related(c, pid=pid or None)
+            msg = (f"相关文献抓取完成：成功 {stats['done']} 组，跳过 {stats['skipped']}，失败 {stats['failed']}"
+                   + (f"。最近错误：{stats['last_error']}" if stats["last_error"] else "")
+                   if stats["total"] else "该文献不可抓取（未收藏或无 DOI）。")
+            if not (core.load_local().get("openalex_key")):
+                msg = "未配置 OpenAlex key，到设置页填写后即可抓取。"
+            self.send_response(303); self.send_header("Location", "/wiki?msg=" + urllib.parse.quote(msg)); self.end_headers()
+        elif u.path == "/related-add":  # F6-8b 相关文献一键入库雷达候选；DOI 幂等，重复点击不重复入库
+            pid = link = 0
+            try:
+                pid = int(f.get("id") or 0); link = int(f.get("link") or 0)
+            except ValueError:
+                pass
+            new_pid, added = related.add_to_radar(c, pid, link)
+            if added:
+                c.commit()
+                msg = "已加入雷达。"
+            else:
+                msg = "该文献已在库中（或条目无效），未重复入库。"
+            self.send_response(303); self.send_header("Location", "/wiki?msg=" + urllib.parse.quote(msg)); self.end_headers()
         elif u.path == "/check-update":
             update.check_once()  # 手动重试查询远端版本（同步，失败静默）
             self.send_response(303); self.send_header("Location", "/settings#update"); self.end_headers()
