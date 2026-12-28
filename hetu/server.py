@@ -85,7 +85,7 @@ sessionStorage.setItem('hetu.keep',JSON.stringify({url:location.pathname+locatio
 card:cd?cd.id:'',y:Math.round(window.scrollY),gone:f.getAttribute('action')==='/dismiss'}));}catch(x){}}
 document.addEventListener('submit',function(e){var f=e.target;
 if(!f||f.tagName!=='FORM')return;
-var act=f.getAttribute('action');if(!J[act]&&act!=='/qa')return;
+var act=f.getAttribute('action');if(!J[act]&&act!=='/qa'&&act!=='/translate')return;
 try{sessionStorage.removeItem('hetu.keep')}catch(x){}
 e.preventDefault();e.stopPropagation();
 var btn=e.submitter||f.querySelector('button');
@@ -109,6 +109,15 @@ fetch('/qa',{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'X
 .then(function(r){if(!r.ok)throw 0;return r.json()})
 .then(function(d){box.innerHTML=d.html||'';if(btn){btn.disabled=false;btn.textContent='提问'}})
 .catch(function(){if(btn){btn.disabled=false;btn.textContent='提问'}keepEntry(f);f.submit()})
+}else if(act==='/translate'){  // F6-3 单篇翻译：译文片段插入摘要下方，按钮移除
+if(!btn||btn.disabled)return;var ob=btn.textContent;btn.disabled=true;btn.textContent='翻译中……';
+fetch(act,{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'X-Hetu-Fetch':'1'}})
+.then(function(r){if(!r.ok)throw 0;return r.json()})
+.then(function(d){
+if(d.ok){var mut=btn.closest('.mut');if(mut)mut.insertAdjacentHTML('afterend',d.html);
+var fm=btn.closest('form');if(fm)fm.remove();}
+else{btn.textContent=d.note||'翻译失败';setTimeout(function(){btn.textContent=ob;btn.disabled=false;},3000);}})
+.catch(function(){btn.textContent=ob;btn.disabled=false;f.submit()})
 }},true);
 document.addEventListener('click',function(e){  // F6-1 「显示更多」：fetch 增量追加不整页刷新
 var b=e.target&&e.target.closest?e.target.closest('#moreBtn'):null;
@@ -187,6 +196,24 @@ def page(title, body, cur="/"):
             "else if(k.y){window.scrollTo(0,k.y);}}}catch(x){}})();</script>"
             "<script>" + FETCH_JS + "</script></body></html>")
 
+def zh_block(zh):
+    """中文摘要展示块（卡片内与单篇翻译接口共用）。"""
+    return (f"<div style='font-size:15px;margin-top:6px'><span class='tag'>中文摘要</span>"
+            f"{html.escape(zh)}</div>")
+
+_key_cache = {"mtime": None, "has": False}
+def _has_model_key():
+    """是否已配置模型 key（按文件 mtime 缓存，避免逐卡片读盘）。"""
+    p = os.path.join(core.ROOT, "config", "local.json")
+    try:
+        mt = os.stat(p).st_mtime
+        if _key_cache["mtime"] != mt:
+            _key_cache["mtime"] = mt
+            _key_cache["has"] = bool(core.load_local().get("model_key"))
+    except OSError:
+        return False
+    return _key_cache["has"]
+
 def paper_card(p, note="", full=False):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
     link = f"<a href='https://doi.org/{html.escape(doi)}' target='_blank'>DOI 原文</a>" if doi else ""
@@ -213,13 +240,18 @@ def paper_card(p, note="", full=False):
     ab_html = (html.escape(ab) if (full and ab)
                else ((html.escape(ab[:200]) + '…') if ab else '（无摘要）'))
     zh = (p.get('summary_zh') or '').strip()
-    zh_html = (f"<div style='font-size:15px;margin-top:6px'><span class='tag'>中文摘要</span>"
-               f"{html.escape(zh)}</div>") if zh else ""
+    zh_html = zh_block(zh) if zh else ""
+    # F6-3 单篇翻译入口：有摘要、未译、非中文原文且配置了模型 key 才显示
+    ab_btn = ""
+    if pid and ab and not zh and not model.is_chinese_text(ab) and _has_model_key():
+        ab_btn = (f"<form method='post' action='/translate' style='display:inline'>"
+                  f"<input type='hidden' name='id' value='{pid}'>"
+                  f"<button class='secondary keep' style='padding:2px 10px;font-size:13px;margin-left:6px'>译这篇摘要</button></form>")
     return (f"<div class='card'{cid}>{top_tag}<span class='tag'>{html.escape(core.norm_journal(p.get('journal')) and html.unescape(p.get('journal') or '').replace(chr(10),' ') or '未知期刊')}</span>"
             f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{html.escape(p['title'])}</b>"
             f"<div class='mut'>{html.escape(p.get('authors') or '')}</div>"
             + (f"<div style='font-size:16px'>💡 {html.escape(summary)}</div>" if summary else "")
-            + f"<div class='mut'>{ab_html} {link}</div>"
+            + f"<div class='mut' data-ab='1'>{ab_html} {link} {ab_btn}</div>"
             + zh_html
             + f"{acts}</div>")
 
@@ -773,7 +805,38 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Location", ref if ref.startswith("http://127.0.0.1") else "/"); self.end_headers()
             return
         u = urllib.parse.urlparse(self.path); f = self.form(); c = core.db()
-        if u.path == "/check-update":
+        if u.path == "/translate":  # F6-3 单篇摘要翻译：复用批量接口 chunk=1，译文落库缓存
+            _tf = self.headers.get("X-Hetu-Fetch") == "1"
+            def _tout(obj):
+                if _tf:
+                    self._send_json(obj)
+                else:
+                    self.send_html(page("翻译", "<h2>" + html.escape(obj.get("note") or "翻译完成")
+                                        + "</h2><p><a href='/'>← 返回雷达</a></p>", "/"))
+            try:
+                pid = int(f.get("id") or 0)
+            except ValueError:
+                pid = 0
+            row = c.execute("SELECT * FROM papers WHERE id=?", (pid,)).fetchone() if pid else None
+            if not row:
+                _tout({"ok": False, "note": "文献不存在或已被删除"})
+            elif (row["summary_zh"] or "").strip():
+                _tout({"ok": True, "html": zh_block(row["summary_zh"].strip()), "cached": True})  # 已有译文不再请求模型
+            elif not (row["abstract"] or "").strip():
+                _tout({"ok": False, "note": "该文献无摘要，无法翻译"})
+            elif model.is_chinese_text(row["abstract"]):
+                _tout({"ok": False, "note": "摘要已是中文，无需翻译"})
+            elif not core.load_local().get("model_key"):
+                _tout({"ok": False, "note": "未配置模型 key，到设置页填写后即可翻译"})
+            else:
+                res = model.translate_abstracts([dict(row)], chunk=1)
+                zh = (res.get(pid) or "").strip()
+                if zh:
+                    c.execute("UPDATE papers SET summary_zh=? WHERE id=?", (zh, pid)); c.commit()
+                    _tout({"ok": True, "html": zh_block(zh), "cached": False})
+                else:
+                    _tout({"ok": False, "note": "模型未返回译文，请稍后重试或到设置页检查 key"})
+        elif u.path == "/check-update":
             update.check_once()  # 手动重试查询远端版本（同步，失败静默）
             self.send_response(303); self.send_header("Location", "/settings#update"); self.end_headers()
         elif u.path == "/upgrade":
