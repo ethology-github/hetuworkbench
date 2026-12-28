@@ -54,6 +54,8 @@ main{animation:fadein .45s ease}
 @keyframes fadein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .card{box-shadow:0 1px 3px rgba(80,60,30,.08),0 8px 24px -12px rgba(80,60,30,.18);transition:transform .18s ease,box-shadow .18s ease}
 .card:hover{transform:translateY(-2px);box-shadow:0 2px 6px rgba(80,60,30,.1),0 16px 32px -12px rgba(80,60,30,.28)}
+.card.flash{animation:flashbg 1.6s ease-out}
+@keyframes flashbg{0%{box-shadow:0 0 0 3px #c9a227;background:#fdf3d7}100%{box-shadow:0 1px 3px rgba(80,60,30,.08),0 8px 24px -12px rgba(80,60,30,.18)}}
 aside{background:linear-gradient(180deg,#22344a 0%,#2c3e50 45%,#6b4c9a 100%)}
 aside a{transition:background .15s ease,transform .15s ease}
 aside a:hover{background:rgba(255,255,255,.12);transform:translateX(3px)}
@@ -122,7 +124,19 @@ def page(title, body, cur="/"):
             "<script>document.querySelectorAll('form').forEach(function(f){"
             "f.addEventListener('submit',function(e){if(e.defaultPrevented)return;"
             "var b=e.submitter||f.querySelector('button');"
-            "if(b&&!b.classList.contains('keep')){b.disabled=true;b.textContent='惊鸿一瞥，正在检索……';}});});</script></body></html>")
+            "if(b&&!b.classList.contains('keep')){b.disabled=true;b.textContent='惊鸿一瞥，正在检索……';}});});</script>"
+            "<script>(function(){var A={'/fav':1,'/feedback':1,'/dismiss':1};"
+            "document.addEventListener('submit',function(e){var f=e.target;"
+            "if(!f||!A[f.getAttribute('action')])return;"
+            "var c=f.closest('.card');"
+            "try{sessionStorage.setItem('hetu.keep',JSON.stringify({url:location.pathname+location.search,"
+            "card:c?c.id:'',y:Math.round(window.scrollY),gone:f.getAttribute('action')==='/dismiss'}));}catch(x){}},true);"
+            "try{var k=JSON.parse(sessionStorage.getItem('hetu.keep')||'null');"
+            "if(k&&k.url===location.pathname+location.search){sessionStorage.removeItem('hetu.keep');"
+            "var el=k.card?document.getElementById(k.card):null;"
+            "if(el&&!k.gone){el.scrollIntoView({block:'center'});el.classList.add('flash');"
+            "setTimeout(function(){el.classList.remove('flash');},1700);}"
+            "else if(k.y){window.scrollTo(0,k.y);}}}catch(x){}})();</script></body></html>")
 
 def paper_card(p, note=""):
     doi = p["doi"] if not str(p.get("doi", "")).startswith("title:") else ""
@@ -145,7 +159,8 @@ def paper_card(p, note=""):
                 f"{arxiv}</div>")
     elif arxiv:
         acts = f"<div style='margin-top:8px'>{arxiv}</div>"
-    return (f"<div class='card'>{top_tag}<span class='tag'>{html.escape(core.norm_journal(p.get('journal')) and html.unescape(p.get('journal') or '').replace(chr(10),' ') or '未知期刊')}</span>"
+    cid = f" id='p{pid}'" if pid else ""
+    return (f"<div class='card'{cid}>{top_tag}<span class='tag'>{html.escape(core.norm_journal(p.get('journal')) and html.unescape(p.get('journal') or '').replace(chr(10),' ') or '未知期刊')}</span>"
             f"<span class='tag'>{html.escape(p.get('date') or '')}</span><b>{html.escape(p['title'])}</b>"
             f"<div class='mut'>{html.escape(p.get('authors') or '')}</div>"
             + (f"<div style='font-size:16px'>💡 {html.escape(summary)}</div>" if summary else "")
