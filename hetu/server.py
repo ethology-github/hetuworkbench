@@ -585,6 +585,9 @@ def model_recommend(specialty, keywords):
     return picked or None
 
 
+# F6-1/F6-6 排序公式：基础分 + 感兴趣×5 + 收藏×3，日期新者优先，id 兜底保证分页切片稳定
+RADAR_ORDER = " ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC, id DESC"
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send_html(self, s, code=200):
@@ -624,10 +627,9 @@ class H(BaseHTTPRequestHandler):
                 offset = max(0, int(q.get("offset", ["0"])[0] or 0))
             except ValueError:
                 offset = 0
-            _order = " ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC, id DESC"
             if self.headers.get("X-Hetu-Fetch") == "1":  # 「显示更多」增量追加：只回第 N..N+30 条
                 rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0"
-                                 + _order + " LIMIT 30 OFFSET ?", (offset,)).fetchall()
+                                 + RADAR_ORDER + " LIMIT 30 OFFSET ?", (offset,)).fetchall()
                 dicts = [dict(r) for r in rows]
                 ensure_summaries(c, dicts)
                 nxt = offset + 30
@@ -638,7 +640,7 @@ class H(BaseHTTPRequestHandler):
                                  "next_offset": nxt, "has_more": nxt < total})
                 return
             rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0"
-                             + _order + " LIMIT ?", (offset + 30,)).fetchall()
+                             + RADAR_ORDER + " LIMIT ?", (offset + 30,)).fetchall()
             body = (f"<h2><span class='seal'>雷</span>文献雷达 · {time.strftime('%Y-%m-%d')} · {solar_note()}</h2>"
                     f"<form method='post' action='/collect'><button>🔄 立即采集今日文献</button></form>"
 )
@@ -713,7 +715,7 @@ class H(BaseHTTPRequestHandler):
                                         tuple(args) + tuple(args2)).fetchone()["n"]
             else:  # 无关键词＝按筛选浏览全库
                 rows = c.execute("SELECT * FROM papers WHERE " + where
-                                 + " ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC, id DESC LIMIT ?",
+                                 + RADAR_ORDER + " LIMIT ?",
                                  tuple(args) + (limit,)).fetchall()
                 total_n = c.execute("SELECT COUNT(*) n FROM papers WHERE " + where, tuple(args)).fetchone()["n"]
             dicts = [dict(r) for r in rows]
@@ -766,7 +768,7 @@ class H(BaseHTTPRequestHandler):
                 body = "<p>该 wiki 页不存在，先到文献wiki页生成。</p><p><a href='/wiki'>← 返回</a></p>"
             self.send_html(page("文献wiki", body, "/wiki"))
         elif u.path == "/wiki":
-            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC")]
+            rows = [dict(r) for r in c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0" + RADAR_ORDER)]
             favs = [r for r in rows if r.get("fav")]
             svg, _ = knowledge_graph(favs or rows)
             body = (wiki_block(c)
@@ -1036,7 +1038,7 @@ class H(BaseHTTPRequestHandler):
                     for p in papers:
                         core.upsert(c, p); added += 1
                     c.commit()  # 每方向短事务，不长持写锁
-            rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0 ORDER BY (score + COALESCE(feedback,0)*5 + COALESCE(fav,0)*3) DESC, date DESC LIMIT 15").fetchall()
+            rows = c.execute("SELECT * FROM papers WHERE COALESCE(hidden,0)=0" + RADAR_ORDER + " LIMIT 15").fetchall()
             notes = model.summarize([dict(r) for r in rows])
             body = (f"<h2>采集完成</h2><p>本次入库/更新 {added} 篇"
                     + ("，已生成智能要点。" if notes else "（无智能要点，显示摘要摘录）。") + "</p>"
