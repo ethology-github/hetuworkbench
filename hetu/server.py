@@ -446,6 +446,34 @@ def ensure_abstract_zh_async(c):
         threading.Thread(target=_abstract_zh_worker, daemon=True).start()
     return n
 
+_related_lock = threading.Lock()
+
+def _related_worker(runner=None, db_factory=None):
+    """后台线程：全量相关文献抓取（collect_related 自带 related 通道进度上报）。
+    runner 形如 (c) -> stats，测试可注入替身；异常写 state=error，不锁页面。"""
+    try:
+        run = runner or (lambda c: related.collect_related(c))
+        c = (db_factory or core.db)()
+        try:
+            run(c)
+        finally:
+            c.close()
+    except Exception as e:
+        try:
+            task_status.update("related", state="error", last_error=str(e))
+        except Exception:
+            pass
+    finally:
+        _related_lock.release()
+
+def start_related_fetch_async(runner=None, db_factory=None):
+    """全量相关文献抓取后台化：已在跑则不重复启动。返回是否新启动。"""
+    if _related_lock.acquire(blocking=False):
+        threading.Thread(target=_related_worker, args=(runner, db_factory), daemon=True,
+                         name="related-fetch").start()
+        return True
+    return False
+
 def wiki_block(c):
     """文献wiki 页上部：wiki 状态/概念页入口/重新生成 + 中部收藏列表。"""
     wiki.maybe_generate(c)
@@ -1024,18 +1052,23 @@ class H(BaseHTTPRequestHandler):
                     _tout({"ok": True, "html": zh_block(zh), "cached": False})
                 else:
                     _tout({"ok": False, "note": "模型未返回译文，请稍后重试或到设置页检查 key"})
-        elif u.path == "/related-fetch":  # F6-8b 单篇相关文献抓取（同步，量小：一篇两组各 top20）
+        elif u.path == "/related-fetch":  # F6-8c 全量后台化 / 单篇同步快路径
             pid = 0
             try:
                 pid = int(f.get("id") or 0)
             except ValueError:
                 pass
-            stats = related.collect_related(c, pid=pid or None)
-            msg = (f"相关文献抓取完成：成功 {stats['done']} 组，跳过 {stats['skipped']}，失败 {stats['failed']}"
-                   + (f"。最近错误：{stats['last_error']}" if stats["last_error"] else "")
-                   if stats["total"] else "该文献不可抓取（未收藏或无 DOI）。")
-            if not (core.load_local().get("openalex_key")):
-                msg = "未配置 OpenAlex key，到设置页填写后即可抓取。"
+            if pid:
+                stats = related.collect_related(c, pid=pid)
+                msg = (f"相关文献抓取完成：成功 {stats['done']} 组，跳过 {stats['skipped']}，失败 {stats['failed']}"
+                       + (f"。最近错误：{stats['last_error']}" if stats["last_error"] else "")
+                       if stats["total"] else "该文献不可抓取（未收藏或无 DOI）。")
+                if not (core.load_local().get("openalex_key")):
+                    msg = "未配置 OpenAlex key，到设置页填写后即可抓取。"
+            else:
+                started = start_related_fetch_async()
+                msg = ("相关文献后台抓取已启动，进度见设置页状态卡。"
+                       if started else "相关文献后台抓取已在进行中。")
             self.send_response(303); self.send_header("Location", "/wiki?msg=" + urllib.parse.quote(msg)); self.end_headers()
         elif u.path == "/related-add":  # F6-8b 相关文献一键入库雷达候选；DOI 幂等，重复点击不重复入库
             pid = link = 0

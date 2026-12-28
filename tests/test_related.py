@@ -165,5 +165,102 @@ class RelatedUI(unittest.TestCase):
         self.assertIn("ref one", body)
 
 
+class RelatedAsync(unittest.TestCase):
+    """F6-8c：全量抓取后台化——触发即返回、进度/完成/失败写入、重复启动防重、窗口跳过。
+    注入 runner 替身，不依赖真实网络、不真等长线程；状态文件写临时目录。"""
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._db, self._init = core.DB, core._INITED
+        core.DB = os.path.join(self._tmp.name, "hetu.db"); core._INITED = False
+        # 把 status.update 的落盘路径隔离到内存字典，不写真实 data/status.json
+        import hetu.status as st
+        self._orig_update = st.update
+        def isolated_update(name, **fields):
+            return self._write_status(name, fields)
+        st.update = isolated_update
+        self._store = {}
+        self.c = core.db()
+    def tearDown(self):
+        import hetu.status as st
+        st.update = self._orig_update
+        self.c.close(); core.DB, core._INITED = self._db, self._init; self._tmp.cleanup()
+    def _write_status(self, name, fields):
+        import time as _t
+        t = dict(self._store.get(name) or {})
+        t.update(fields); t["updated_at"] = _t.strftime("%Y-%m-%d %H:%M:%S")
+        self._store[name] = t
+        return t
+    def _status(self):
+        return self._store.get("related") or {}
+    def _wait_done(self, timeout=5):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self._status().get("state") in ("done", "error"):
+                return True
+            time.sleep(0.02)
+        return False
+    def _fav(self, doi="10.1/a"):
+        pid = core.upsert(self.c, {"doi": doi, "title": doi, "score": 1})
+        self.c.execute("UPDATE papers SET fav=1 WHERE id=?", (pid,)); self.c.commit()
+        return pid
+
+    def test_trigger_returns_immediately_and_progress_written(self):
+        """触发即返回：注入慢 runner 时 start 返回真值；后台线程完成后状态 done。"""
+        def slow_runner(c):
+            from hetu import status as st
+            st.update("related", state="running", done=1, total=2, skipped=0, failed=0, last_error="")
+            time.sleep(0.2)
+            return related.collect_related(c, fetcher=lambda kind, doi, key: [], key_loader=lambda: "K",
+                                           report=lambda **kw: st.update("related", **kw))
+        self.assertTrue(server.start_related_fetch_async(runner=slow_runner, db_factory=lambda: self.c))
+        self.assertTrue(self._wait_done())
+        self.assertEqual(self._status()["state"], "done")
+        self.assertEqual(self._status()["total"], 0)  # 无 fav 时 total=0（无请求）
+
+    def test_duplicate_trigger_not_started_while_running(self):
+        def runner(c):
+            time.sleep(0.3)
+            from hetu import status as st
+            st.update("related", state="done", done=0, total=0, last_error="")
+        self.assertTrue(server.start_related_fetch_async(runner=runner, db_factory=lambda: self.c))
+        self.assertFalse(server.start_related_fetch_async(runner=runner, db_factory=lambda: self.c))  # 进行中不重复启动
+        self.assertTrue(self._wait_done())
+        # 完成后锁释放，可再次启动
+        def quick(c):
+            from hetu import status as st
+            st.update("related", state="done", done=0, total=0, last_error="")
+        self.assertTrue(server.start_related_fetch_async(runner=quick, db_factory=lambda: self.c))
+        self.assertTrue(self._wait_done())
+
+    def test_failure_writes_error_state(self):
+        def boom(c):
+            raise RuntimeError("openalex down")
+        self.assertTrue(server.start_related_fetch_async(runner=boom, db_factory=lambda: self.c))
+        self.assertTrue(self._wait_done())
+        self.assertEqual(self._status()["state"], "error")
+        self.assertIn("openalex down", self._status()["last_error"])
+
+    def test_window_skip_full_run_no_duplicate_requests(self):
+        """30 天窗口：首次抓取后同 now 重复全量运行，fetcher 不再被调用（跳过不重复请求）。"""
+        self._fav()
+        calls = []
+        def fake(kind, doi, key):
+            calls.append((kind, doi))
+            return [{"doi": f"10.x/{kind}", "title": "t", "journal": "J", "year": 2020}]
+        now = time.time()
+        stats1 = related.collect_related(self.c, fetcher=fake, key_loader=lambda: "K", now=now,
+                                         report=lambda **kw: None)
+        self.assertEqual(stats1["done"], 2)
+        stats2 = related.collect_related(self.c, fetcher=fake, key_loader=lambda: "K", now=now + 3600,
+                                         report=lambda **kw: None)
+        self.assertEqual((stats2["done"], stats2["skipped"]), (0, 2))
+        self.assertEqual(len(calls), 2)  # 第二次零新增请求
+        # 30 天后过期才重抓
+        stats3 = related.collect_related(self.c, fetcher=fake, key_loader=lambda: "K",
+                                         now=now + 31 * 86400, report=lambda **kw: None)
+        self.assertEqual(stats3["done"], 2)
+        self.assertEqual(len(calls), 4)
+
+
 if __name__ == "__main__":
     unittest.main()

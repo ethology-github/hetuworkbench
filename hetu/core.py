@@ -11,7 +11,7 @@ _INITED = False
 def db():
     global _INITED
     os.makedirs(os.path.dirname(DB), exist_ok=True)
-    c = sqlite3.connect(DB, timeout=10); c.row_factory = sqlite3.Row
+    c = sqlite3.connect(DB, timeout=10, check_same_thread=False); c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("PRAGMA busy_timeout=10000")
     if _INITED:
