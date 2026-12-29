@@ -1,20 +1,41 @@
-# 科研工作台（河图洛书） Hetu Research Workbench
+# 河图 · 科研工作台 Hetu Research Workbench
 
-本地运行、脚本优先的流域生态科研工作台，为缺少 token 的科研人员而做。
+**给科研人的本地文献雷达**：顶刊追踪 · 文献 wiki · 国自然情报 · 每周动画简报。
+纯 Python 标准库 + SQLite，下载即用，数据永不出本机。
+
+![tests](https://github.com/ethology-github/hetuworkbench/actions/workflows/test.yml/badge.svg)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Python](https://img.shields.io/badge/python-3.12%2B-blue)
+![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
+
+![文献雷达首页](docs/screenshots/radar.png)
+
+由绿色流域研究所流域生态团队开发并日常使用——起点是流域生态，服务所有科研人员：无论什么方向，盯最新文献、管收藏、查国自然项目与成果，装上即用。
 
 - **文献雷达**：求新不求量，不做全量文献库。顶刊 28 刊按 ISSN 直拉最新、**全收不设关键词过滤**——全面学习顶刊为什么选这些话题；方向文献按关键词收集（Crossref + OpenAlex，在 openalex.org 用邮箱注册或 ORCID 登录获取免费 key）。未收藏文献 10 天自动退出，「不感兴趣」立即退出，只有收藏永久保留。
 - **知识库问答**：检索优先级 文献wiki → 本地库 → 在线扩大搜索；可选免费模型（Agnes 默认，可换自备 key）生成带 DOI 引用的回答，可核查。
 - **文献wiki**：收藏夹与文献计量合并。收藏满 20 篇自动编译成 markdown wiki（概念页、[[双链]]、每条标 DOI，可用 Obsidian 打开），下部保留计量概览与知识图谱（流域→压力→响应→方法）。本工作台定位日常工作与文献管理，不做水文水质等专业模型分析。
+
+  ![文献wiki知识图谱](docs/screenshots/wiki.png)
 - **项目初始化**：填专业/关键词，系统推荐个性化期刊组合（顶刊共有必选+个性化勾选），国自然关注范围同步个性化。
 - **观澜知新**：每周一期动画简报，总结本周最新更新里最值得关注的内容，优先顶刊。
+
+  ![观澜知新动画简报](docs/screenshots/guanlan.png)
 - **国自然**：项目与成果主线（关键词/批准号查项目→展开成果论文，数据经 OpenAlex awards 溯源基金委平台）+ 申报文献包 + 学科代码跨年映射统计（新旧代码表按年份选表）。
+
+  ![国自然情报](docs/screenshots/nsfc.png)
 
 四条铁律：本地运行（浏览器开 localhost）／脚本优先、模型可选／只收集公开资料／引用可核查。
 
 
 ## 快速开始
 
-1. 需要 Python 3.9+，且 SQLite 支持 FTS5 trigram。启动脚本会自动探测（优先 3.12/3.11/3.10/3.9），不依赖裸 `python3`；macOS 自带 python3 往往不满足，没探测到时按脚本提示装 Python 3.12。
+```bash
+git clone https://github.com/ethology-github/hetuworkbench.git
+cd hetuworkbench
+```
+
+1. 需要 Python 3.12+（且 SQLite 支持 FTS5 trigram）。启动脚本自动探测 python.org / Homebrew / uv 安装的解释器；macOS 自带的 python3 是 3.9 跑不了，没探测到时按脚本提示装 Python 3.12。
 2. Windows 双击 `启动工作台.bat`，Mac 双击 `启动工作台.command`。
 3. 浏览器打开 http://127.0.0.1:8765 ，点「立即采集今日文献」。
 4. 可选：在「设置」页填 Agnes 免费模型 key（agnes-ai.cn 注册，只填 key、接口与模型保持默认），获得智能要点与带引用问答；不填也能用。
