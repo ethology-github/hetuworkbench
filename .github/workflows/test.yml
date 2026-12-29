@@ -3,6 +3,7 @@ name: tests
 on:
   push:
   pull_request:
+  workflow_dispatch:  # 手动触发（gh workflow run test.yml），也用于验证计费/环境问题
 
 jobs:
   unittest:
