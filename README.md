@@ -3,6 +3,7 @@
 **给科研人的本地文献雷达**：顶刊追踪 · 文献 wiki · 国自然情报 · 每周动画简报。
 纯 Python 标准库 + SQLite，下载即用，数据永不出本机。
 
+![tests](https://github.com/ethology-github/hetuworkbench/actions/workflows/test.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Python](https://img.shields.io/badge/python-3.12%2B-blue)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
