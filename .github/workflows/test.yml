@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.12"]  # 代码含 3.12+ 语法（f-string 内反斜杠），3.11 会 SyntaxError
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
